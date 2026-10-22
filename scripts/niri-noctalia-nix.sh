@@ -39,7 +39,7 @@ readonly NIX_FLAGS=(--extra-experimental-features "nix-command flakes")
 STAMP="$(date +%Y%m%d-%H%M%S)"
 readonly STAMP
 
-TERMINAL_CMD="${TERMINAL_CMD:-gnome-terminal}"
+TERMINAL_CMD="${TERMINAL_CMD:-ghostty}"
 ACTION="install"
 FORCE_CONFIG=0
 BIN=""
@@ -64,7 +64,7 @@ Options:
   --force-config  Rewrite the niri/Noctalia/hyprlock configs (timestamped backup)
   -h, --help      Show this help
 
-Variable: TERMINAL_CMD (terminal started by Super+T, default: gnome-terminal)
+Variable: TERMINAL_CMD (terminal started by Super+T, default: ghostty)
 EOF
 }
 
@@ -782,17 +782,19 @@ reserve_space = true          # les fenêtres ne passent pas sous le dock
 pinned = [
   "brave-browser",
   "chromium",
+  "com.mitchellh.ghostty",
   "org.gnome.Terminal",
+  "org.kde.dolphin",
   "org.gnome.Nautilus",
   "signal-desktop",
   "joplin",
   "firefox-esr",
   "firefox-esr-private",
   "dev.zed.Zed",
-  "org.gnome.Todo",
   "veracrypt",
   "spotify",
   "libreoffice-writer",
+  "keepassxc",
   "io.github.totoshko88.RustConn"
 ]
 

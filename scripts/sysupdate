@@ -348,7 +348,6 @@ software_list='
 Keepassxc
 Joplin
 Etcher
-Deno
 Yt-dlp
 Hashcat
 Veracrypt
@@ -357,6 +356,7 @@ Opensnitch'
 
 # plus nécessaire car transformé en package Nix :
 # Bat
+# Deno
 
 # plus nécessaire car transformé en flatpak :
 

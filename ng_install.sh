@@ -544,10 +544,10 @@ check_latest_version_manual_install_apps() {
   fi
   # check version : https://github.com/ventoy/Ventoy/releases
 
-  deno_version="$($CURL 'https://api.github.com/repos/denoland/deno/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
-  if [ $? != 0 ] || [ -z "$deno_version" ]; then
-    deno_version='2.5.6'
-  fi
+  # deno_version="$($CURL 'https://api.github.com/repos/denoland/deno/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
+  # if [ $? != 0 ] || [ -z "$deno_version" ]; then
+  #   deno_version='2.5.6'
+  # fi
   # check version : https://github.com/denoland/deno/releases/
 }
 
@@ -1402,6 +1402,8 @@ install_nix_packages() {
   displayandexec "Installation de testdisk                            " "install_with_nix_pm nixpkgs#testdisk"
   displayandexec "Installation de marktext                            " "install_with_nix_pm nixpkgs#marktext"
   displayandexec "Installation de passt                               " "install_with_nix_pm nixpkgs#passt"
+  displayandexec "Installation de deno                                " "install_with_nix_pm nixpkgs#deno" # need after yt-dlp v2025.11.12
+
 
  
   # displayandexec "Installation de mediainfo                           " "install_with_nix_pm nixpkgs#mediainfo"
@@ -1759,11 +1761,11 @@ EOF
 ## instalation de yt-dlp
 ##------------------------------------------------------------------------------
 install_yt-dlp() {
-  local tmp_dir="$(mktemp -d)"
-  displayandexec "Installation de deno (need after yt-dlp v2025.11.12)" "\
-  $WGET -P "$tmp_dir" https://github.com/denoland/deno/releases/download/v"$deno_version"/deno-x86_64-unknown-linux-gnu.zip && \
-  $ExeAsUser unzip "$tmp_dir"/deno-x86_64-unknown-linux-gnu.zip -d "$my_user_bin_path"/; \
-  rm -rf "$tmp_dir""
+  # local tmp_dir="$(mktemp -d)"
+  # displayandexec "Installation de deno (need after yt-dlp v2025.11.12)" "\
+  # $WGET -P "$tmp_dir" https://github.com/denoland/deno/releases/download/v"$deno_version"/deno-x86_64-unknown-linux-gnu.zip && \
+  # $ExeAsUser unzip "$tmp_dir"/deno-x86_64-unknown-linux-gnu.zip -d "$my_user_bin_path"/; \
+  # rm -rf "$tmp_dir""
 
   displayandexec "Installation de yt-dlp                              " "\
   is_file_present_and_rmfile ""$my_user_bin_path"/yt-dlp" && \
@@ -2039,8 +2041,8 @@ install_flatpak_software() {
   execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub io.github.totoshko88.RustConn" #RustConn
   execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub dev.zed.Zed" # Zed
   execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.gnome.Loupe" # Loupe (remplace EOG, ref : [Why GNOME Replaced Eye of GNOME with Loupe as the Default Image Viewer | Linux Journal](https://www.linuxjournal.com/content/why-gnome-replaced-eye-gnome-loupe-default-image-viewer))
+  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.gnome.Papers" # Papers
   # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub page.codeberg.censor.Censor" # Censor
-  # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.gnome.Papers" # Papers
 
   # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.vscodium.codium" # vscodium
   # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub io.github.tobagin.Ntfyr" # Ntfyr
@@ -3315,6 +3317,71 @@ cursor-color = #abb2bf
 cursor-text = #21252b
 selection-background = #323844
 selection-foreground = #abb2bf
+
+# --- Font ---
+# "Monospace" is the fontconfig alias GNOME Terminal uses, so the actual font
+# is exactly the same one (check what it resolves to with: fc-match Monospace)
+font-family = Monospace
+font-size = 11
+# Some coding fonts merge character sequences such as "->", "!=" or ">=" into
+# a single combined symbol (called a ligature). GNOME Terminal never does this
+# and always shows each character separately; these three lines enforce that.
+font-feature = -calt
+font-feature = -liga
+font-feature = -dlig
+
+# --- Cursor ---
+# Full block cursor that blinks, same as the default GNOME profile
+cursor-style = block
+cursor-style-blink = true
+# Ghostty's shell integration turns the cursor into a thin vertical bar while
+# you are typing at the prompt; disabling "cursor" keeps the block everywhere
+shell-integration-features = no-cursor
+
+# --- Window and tabs ---
+# Open new tabs at the far right of the tab bar (Ghostty's default is right
+# after the current tab)
+window-new-tab-position = end
+# The text grid rarely fills the window exactly; spread the leftover pixels
+# evenly around the text instead of leaving a gap only on the right and bottom
+window-padding-balance = true
+
+# --- Mouse and clipboard ---
+# Hide the mouse pointer while typing, it comes back as soon as you move it
+mouse-hide-while-typing = true
+# Do not show the "Copied to clipboard" pop-up on each copy (GNOME shows nothing)
+app-notifications = no-clipboard-copy
+# Protects against "pastejacking": a web page displays a harmless-looking
+# command, but what actually lands in the clipboard is different (text hidden
+# with CSS, or swapped by JavaScript at copy time) and ends with a line break.
+# A pasted line break acts like pressing Enter, so the command would run before
+# you even get a chance to read it.
+#
+# How Ghostty decides whether to ask for confirmation:
+# - Program uses "bracketed paste" (bash with readline 8.1+, zsh, fish, vim):
+#   the terminal wraps the pasted text between ESC[200~ and ESC[201~, so the
+#   program knows it is a paste, not typing, and inserts it without running
+#   anything; you still have to press Enter yourself. Line breaks are allowed
+#   and no confirmation is shown. Only exception: the text itself contains
+#   ESC[201~, a trick to close the wrapper early so the rest is treated as
+#   typed input and executed. Ghostty asks for confirmation in that case.
+# - Program without bracketed paste (sh/dash, some REPLs, old remote hosts):
+#   any text containing a line break (\n or \r) triggers a confirmation.
+#
+# In day-to-day bash use the prompt almost never appears; it only shows up in
+# the genuinely risky cases. GNOME Terminal has no equivalent, kept on anyway.
+clipboard-paste-protection = true
+
+# --- Bell ---
+# Disable every bell reaction: no sound, no window highlight, no title marker
+bell-features = false
+
+# --- GNOME shortcuts that differ in Ghostty ---
+# By default Ctrl+Shift+Q quits Ghostty entirely (all windows);
+# in GNOME it only closes the current window
+keybind = ctrl+shift+q=close_window
+# GNOME uses F11 for fullscreen (Ghostty's default is Ctrl+Enter)
+keybind = f11=toggle_fullscreen
 EOF
 }
 configure_ghostty
@@ -3451,6 +3518,38 @@ configure_keepassxc() {
   execandlog "$ExeAsUser cp $script_path/dot_files/keepassxc/keepassxc.ini /home/$local_user/.config/keepassxc/keepassxc.ini"
 }
 configure_keepassxc
+################################################################################
+
+################################################################################
+## configuration de utiles pour ghostty
+##------------------------------------------------------------------------------
+configure_terminfo() {
+  GHOSTTY_TERMINFO="/home/$local_user/.nix-profile/share/terminfo"
+  if ! infocmp xterm-ghostty >/dev/null 2>&1; then
+    if [ -d "$GHOSTTY_TERMINFO" ]; then
+      infocmp -x -A "$GHOSTTY_TERMINFO" xterm-ghostty | tic -x - 2>/dev/null \
+      || echo "Failed to install xterm-ghostty terminfo" >&2
+    else
+      echo "Ghostty terminfo not found in $GHOSTTY_TERMINFO" >&2
+    fi
+  fi
+}
+configure_terminfo
+# nécessaire pour le terminal ghostty
+# sinon la commande sudo nano test_file produit cette érreur :
+# Error opening terminal: xterm-ghostty.
+# la commande qui a permit de résoudre le problème : infocmp -x xterm-ghostty | sudo tic -x -
+
+configure_nix_glibc_locales() {
+  install_with_nix_pm nixpkgs#glibcLocales
+  is_dir_present_or_mkdir_as_user "/home/$local_user/.config/environment.d"
+  echo "LOCALE_ARCHIVE=$HOME/.nix-profile/lib/locale/locale-archive" > /home/$local_user/.config/environment.d/10-nix-locale.conf
+}
+configure_nix_glibc_locales
+# Nix-built apps (like Ghostty) use Nix's glibc, which ignores Debian's /usr/lib/locale/locale-archive.
+# Without LOCALE_ARCHIVE, Ghostty fails setlocale(), drops LANG and spawns the shell under the POSIX locale.
+# zsh then miscounts multibyte prompt chars (┌ └ …), breaking line redraw (e.g. "his<Tab>" -> "hishis").
+# Fix: install nixpkgs#glibcLocales and export LOCALE_ARCHIVE session-wide via ~/.config/environment.d.
 ################################################################################
 
 ################################################################################
