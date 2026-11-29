@@ -595,6 +595,13 @@ window-rule {
 }
 
 window-rule {
+    match app-id="^org\\.gnome\\.Calculator$"
+    open-floating true
+    default-column-width { fixed 400; }
+    default-window-height { fixed 600; }
+}
+
+window-rule {
     match app-id="dev.noctalia.Noctalia"
     open-floating true
     default-column-width { fixed 1080; }
@@ -632,6 +639,7 @@ binds {
     XF86AudioMicMute allow-when-locked=true { spawn-sh "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"; }
     XF86MonBrightnessUp allow-when-locked=true { spawn "$BIN/noctalia" "msg" "brightness-up"; }
     XF86MonBrightnessDown allow-when-locked=true { spawn "$BIN/noctalia" "msg" "brightness-down"; }
+    XF86Calculator hotkey-overlay-title="Calculator" { spawn "flatpak" "run" "org.gnome.Calculator"; }
 
     // Navigation (flèches uniquement, Mod+L étant réservé au verrouillage)
     // Haut/Bas façon GNOME : écran complet (barre et dock visibles) / réduction
