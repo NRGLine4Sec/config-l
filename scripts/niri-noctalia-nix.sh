@@ -564,6 +564,8 @@ layout {
         offset x=0 y=4
         color "#0006"
     }
+    // Permet d'avoir toujours un espace de travail vide au-dessus/avant le premier
+    empty-workspace-above-first
 }
 
 cursor {

@@ -15,8 +15,6 @@
 ##
 ## Regarder pour voir si on install zulucrypt
 ##
-## Une extension Gnome permet de faire en sorte de désactivé le black screen après avoir vérouiller la session (Win + L) : https://extensions.gnome.org/extension/1414/unblank/
-##
 ## ajouter l'outil suivant https://github.com/orhun/kmon
 ##
 ## regarder pour savoir s'il y a besoin d'ajouter : https://github.com/imsnif/bandwhich
@@ -36,8 +34,6 @@
 # https://forum.openoffice.org/en/forum/viewtopic.php?f=16&t=64520
 # https://askubuntu.com/questions/83605/how-do-i-export-customized-libreoffice-config-files
 # ----
-
-# ref : [Configurer sa souris Logitech MX Master sous Linux (Ubuntu) – Miximum](https://www.miximum.fr/blog/configurer-sa-souris-logitech-mx-master-sous-linux-ubuntu/)
 
 ## copier leur système d'affiche pour l'usage : [Remove Elasticsearch indices that older than a given date.](https://gist.github.com/yumminhuang/ec03bcacbbc6434412b82ca0c34e7a18)
 
@@ -437,13 +433,17 @@ check_distrib_is_debian() {
 check_distrib_is_debian
 ################################################################################
 
-script_version='2.0'
+script_version='3.0'
 system_version="$(cat /etc/debian_version)"
-CURL='curl --silent --location --show-error'
-# la variable $CURL ne doit pas être appelé avec des double quote
+
+my_curl() {
+  local opts=(--header 'user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36' --silent --location --show-error --ipv4)
+  curl "${opts[@]}" "$@"
+}
+export -f my_curl
 
 ################################################################################
-## vérification que le script s'execute depuis un terminal graphique (gnome-terminal)
+## vérification que le script s'execute depuis un terminal graphique (gnome-terminal ou ghostty)
 ##------------------------------------------------------------------------------
 # on check si le script est lancé depuis un tty (comme SSH) ou bien depuis un terminal graphique (comme gnome-terminal)
 # si le script est executé depuis un terminal graphique, on n'execute pas la fonction enable_GSE, car le relancement du Gnome Shell provoque l'arrêt du script et de tout ce qui tourne au moment de son execution
@@ -452,22 +452,28 @@ CURL='curl --silent --location --show-error'
 # on check si les processus parents qui ont lancés le bash qui executera les commandes a été lancé à partir d'un processus parent qui correspond à "gnome-terminal"
 # ref de la méthode : [macos - How to identify the terminal from a script? - Super User](https://superuser.com/questions/683962/how-to-identify-the-terminal-from-a-script/683973#683973)
 
-# peut aussi se faire à l'aide de pstree avec cette commande : if ! $(pstree -sg $$ | grep 'gnome-terminal' &>/dev/null); then
 # ref : [How to get parent PID of a given process in GNU/Linux from command line? - Super User](https://superuser.com/questions/150117/how-to-get-parent-pid-of-a-given-process-in-gnu-linux-from-command-line/1043124#1043124)
-is_script_launch_with_gnome_terminal() {
-  get_all_parent_PID() {
-    ps --pid ${1:-$$} --no-headers --format pid,ppid,args | \
-      (
-        read pid ppid args
-        echo "$args"
-        [[ $pid -gt 1 ]] && get_all_parent_PID $ppid
-      )
-  }
-  if get_all_parent_PID | grep 'gnome-terminal' &>/dev/null; then
-    script_is_launch_with_gnome_terminal='1'
-  fi
+is_script_launched_in_graphical_terminal() {
+  # Terminal emulators to look for among the script's ancestors.
+  # Matched against the executable basename (leading '.' allowed for
+  # NixOS-style wrappers like '.ghostty-wrapped').
+  local -a terminal_emulators=('gnome-terminal' 'ghostty')
+  local pattern pid=$$ ppid cmd
+
+  pattern="^\.?($(IFS='|'; echo "${terminal_emulators[*]}"))"
+  script_is_launched_in_graphical_terminal='0'
+
+  while (( pid > 1 )); do
+    read -r ppid cmd _ < <(ps --pid "$pid" --no-headers --format ppid=,args=) || break
+    if [[ ${cmd##*/} =~ $pattern ]]; then
+      script_is_launched_in_graphical_terminal='1'
+      return 0
+    fi
+    pid=$ppid
+  done
+  return 1
 }
-is_script_launch_with_gnome_terminal
+is_script_launched_in_graphical_terminal
 ################################################################################
 
 ################################################################################
@@ -487,34 +493,27 @@ check_secureboot_enabled
 ## fonction qui permet de checker automatiquement les versions des logiciels qui s'installent manuellement, de façon automatique
 ##------------------------------------------------------------------------------
 check_latest_version_manual_install_apps() {
-  veracrypt_version="$($CURL 'https://www.veracrypt.fr/en/Downloads.html' | grep 'tar.bz2' | grep -v '.sig\|x86\|Source\|freebsd' | grep -Po '(?<=veracrypt-)([0-9]+\.[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+\.[0-9]+|[0-9]+\.[0-9]+)(?=-setup)')"
-  # permet de récupérer la version lorsque la release est du type 'veracrypt-1.24-Update3-setup.tar.bz2' ainsi que 'veracrypt-1.24.3-Update3-setup.tar.bz2' ou 'veracrypt-1.24-setup.tar.bz2' ou 'veracrypt-1.24.4-setup.tar.bz2'
-  if [ $? != 0 ] || [ -z "$veracrypt_version" ]; then
-      veracrypt_version='1.26.24'
-  fi
-  # check version : https://www.veracrypt.fr/en/Downloads.html
-
-  etcher_version="$($CURL 'https://api.github.com/repos/balena-io/etcher/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
+  etcher_version="$(my_curl 'https://api.github.com/repos/balena-io/etcher/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
   if [ $? != 0 ] || [ -z "$etcher_version" ]; then
-    etcher_version='2.1.4'
+    etcher_version='2.1.9'
   fi
   # check version : https://github.com/balena-io/etcher/releases/
 
-  keepassxc_version="$($CURL 'https://api.github.com/repos/keepassxreboot/keepassxc/releases/latest' | grep -Po '"tag_name": "\K.*?(?=")')"
+  keepassxc_version="$(my_curl 'https://api.github.com/repos/keepassxreboot/keepassxc/releases/latest' | grep -Po '"tag_name": "\K.*?(?=")')"
   if [ $? != 0 ] || [ -z "$keepassxc_version" ]; then
-    keepassxc_version='2.7.10'
+    keepassxc_version='2.8.0'
   fi
   # check version : https://github.com/keepassxreboot/keepassxc/releases/
 
-  joplin_version="$($CURL 'https://api.github.com/repos/laurent22/joplin/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
+  joplin_version="$(my_curl 'https://api.github.com/repos/laurent22/joplin/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
   if [ $? != 0 ] || [ -z "$joplin_version" ]; then
-    joplin_version='3.0.14'
+    joplin_version='3.7.24'
   fi
   # check version : https://github.com/laurent22/joplin/releases/
 
-  opensnitch_stable_version="$($CURL 'https://api.github.com/repos/evilsocket/opensnitch/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
+  opensnitch_stable_version="$(my_curl 'https://api.github.com/repos/evilsocket/opensnitch/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
   if [ $? != 0 ] || [ -z "$opensnitch_stable_version" ]; then
-    opensnitch_stable_version='1.7.2'
+    opensnitch_stable_version='1.8.0'
   fi
   # check version : https://github.com/evilsocket/opensnitch/releases/
 
@@ -526,35 +525,24 @@ check_latest_version_manual_install_apps() {
   # je suis obligé de ne pas utilisé l'option --show-error car sinon j'obtiens une erreur : curl: (23) Failure writing output to destination
   # il semble qu'il faille ajouté 2>&1 à la fin de la commande curl pour pouvoir utiliser --show-error sans obtenir l'érreur mentionnée
 
-  hashcat_version="$($CURL 'https://api.github.com/repos/hashcat/hashcat/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
-  if [ $? != 0 ] || [ -z "$hashcat_version" ]; then
-    hashcat_version='6.2.6'
-  fi
-  # check version : https://github.com/hashcat/hashcat/releases/
-
-  ytdlp_version="$($CURL 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest' | grep -Po '"tag_name": "\K.*?(?=")')"
+  ytdlp_version="$(my_curl 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest' | grep -Po '"tag_name": "\K.*?(?=")')"
   if [ $? != 0 ] || [ -z "$ytdlp_version" ]; then
     ytdlp_version='2024.07.25'
   fi
   # check version : https://github.com/yt-dlp/yt-dlp/releases/
 
-  ventoy_version="$($CURL 'https://api.github.com/repos/ventoy/Ventoy/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
+  ventoy_version="$(my_curl 'https://api.github.com/repos/ventoy/Ventoy/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
   if [ $? != 0 ] || [ -z "$ventoy_version" ]; then
     ventoy_version='1.0.99'
   fi
   # check version : https://github.com/ventoy/Ventoy/releases
 
-  # deno_version="$($CURL 'https://api.github.com/repos/denoland/deno/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
-  # if [ $? != 0 ] || [ -z "$deno_version" ]; then
-  #   deno_version='2.5.6'
-  # fi
-  # check version : https://github.com/denoland/deno/releases/
+  viewskater_version="$(my_curl 'https://api.github.com/repos/ggand0/viewskater/releases/latest' | grep -Po '"tag_name": "v?\K[^"]+')"
+  if [ $? != 0 ] || [ -z "$viewskater_version" ]; then
+    viewskater_version='0.4.0'
+  fi
+  # check version : https://github.com/ggand0/viewskater/releases
 }
-
-
-# OU alors on récupère le lien directement du .deb avec la commande suivante
-# $CURL https://api.github.com/repos/oguzhaninan/Stacer/releases/latest | jq -r '.assets[2].browser_download_url'
-# il faut changer la valeur dans assets[2] pour alterner entre les différents liens dispos (.deb, .rpm, .AppImage, ...)
 ################################################################################
 
 ################################################################################
@@ -562,8 +550,6 @@ check_latest_version_manual_install_apps() {
 ##------------------------------------------------------------------------------
 # bash << 'EOF'
 # CURL='curl --silent --location --show-error' && \
-# veracrypt_version="$($CURL 'https://www.veracrypt.fr/en/Downloads.html' | grep 'tar.bz2' | grep -v '.sig\|x86\|Source\|freebsd' | grep -Po '(?<=veracrypt-)([0-9]+\.[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+\.[0-9]+|[0-9]+\.[0-9]+)(?=-setup)')" && \
-# echo 'VeraCrypt : '"$veracrypt_version" && \
 # etcher_version="$($CURL 'https://api.github.com/repos/balena-io/etcher/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')" && \
 # echo 'Etcher : '"$etcher_version" && \
 # keepassxc_version="$($CURL 'https://api.github.com/repos/keepassxreboot/keepassxc/releases/latest' | grep -Po '"tag_name": "\K.*?(?=")')" && \
@@ -574,14 +560,12 @@ check_latest_version_manual_install_apps() {
 # echo 'OpenSnitch stable : '"$opensnitch_stable_version" && \
 # opensnitch_latest_version="$(curl --silent --location 'https://api.github.com/repos/evilsocket/opensnitch/releases' | awk 'BEGIN{RS="}"} /"prerelease": true,/ {for (x=1;x<=NF;x++) if ($x~"tag_name") {gsub(/[v|"|,$]/,"");print $(x);exit;}}')" && \
 # echo 'OpenSnitch latest (dev) : '"$opensnitch_latest_version" && \
-# hashcat_version="$($CURL 'https://api.github.com/repos/hashcat/hashcat/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')" && \
-# echo 'hashcat : '"$hashcat_version" && \
 # ytdlp_version="$($CURL 'https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest' | grep -Po '"tag_name": "\K.*?(?=")')" && \
 # echo 'yt-dlp : '"$ytdlp_version" && \
 # ventoy_version="$($CURL 'https://api.github.com/repos/ventoy/Ventoy/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')" && \
 # echo 'Ventoy : '"$ventoy_version" && \
-# deno_version="$($CURL 'https://api.github.com/repos/denoland/deno/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')" && \
-# echo 'deno : '"$deno_version" && \
+# viewskater_version="$($CURL 'https://api.github.com/repos/ggand0/viewskater/releases/latest' | grep -Po '"tag_name": "v?\K[^"]+')" && \
+# echo 'ViewSkater : '"$viewskater_version"
 # EOF
 ################################################################################
 
@@ -592,9 +576,7 @@ export local_user="$(awk -F':' '/:1000:/{print $1}' /etc/passwd)"
 # ou encore id -nu "$(cat /proc/self/loginuid)"
 # encore une autre méthode qui fonctionne aussi dans un sudo : who | awk -v vt=tty$(fgconsole 2>/dev/null) '$0 ~ vt {print $1}'
 
-export local_user_UID="$(id -u "$local_user")"
-gnome_shell_extension_path="/home/"$local_user"/.local/share/gnome-shell/extensions"
-export ExeAsUser="sudo -u "$local_user""
+export local_user_uid="$(id -u $local_user)"
 AGI='apt-get -o DPkg::Options::=--force-confnew -o DPkg::Options::=--force-confmiss install -y'
 AG='apt-get'
 WGET='wget -q'
@@ -616,7 +598,7 @@ ipv4_external_address="$(curl -4 --silent --location 'https://ipinfo.io/ip' 2>/d
 if [ -z "$ipv4_external_address" ]; then
   ipv4_external_address="$($WGET -4 --output-document - 'https://checkip.amazonaws.com')"
   if [ -z "$ipv4_external_address" ]; then
-    ipv4_external_address="$(busybox nslookup -type=TXT o-o.myaddr.l.google.com ns1.google.com | sed -n 's/.*text = "\(.*\)"/\1/p')"
+    ipv4_external_address="$(busybox nslookup -type=TXT o-o.myaddr.l.google.com $(busybox nslookup -type=A ns1.google.com | sed -n 's/^Address:[[:space:]]*\([0-9][0-9.]*\)$/\1/p' | head -n1) | sed -n 's/.*text = "\(.*\)"/\1/p')"
   fi
 fi
 ipv6_local_address="$(ip -o -6 addr list "$network_int_name" | awk '/fe80/{print $4}' | cut -d/ -f1)"
@@ -634,12 +616,12 @@ debian_release="$(lsb_release -sc)"
 if [ -z "$debian_release" ]; then
   debian_release="$(awk -F'=' '/^VERSION_CODENAME=/{print $2}' /etc/os-release)"
 fi
-DCONF_write="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" dconf write"
-DCONF_read="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" dconf read"
-DCONF_list="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" dconf list"
-DCONF_dump="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" dconf dump"
-DCONF_load="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" dconf load"
-DCONF_reset="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" dconf reset"
+DCONF_write="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" dconf write"
+DCONF_read="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" dconf read"
+DCONF_list="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" dconf list"
+DCONF_dump="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" dconf dump"
+DCONF_load="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" dconf load"
+DCONF_reset="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" dconf reset"
 # les variables DCONF_* ne doivent pas être appelés entre parenthèses
 
 export my_bin_path='/usr/local/bin'
@@ -664,7 +646,7 @@ shopt -u nocasematch
 
 is_dir_present_or_mkdir_as_user() {
   local dir="$1"
-  [ -d "$dir" ] || $ExeAsUser mkdir -p "$dir"
+  [ -d "$dir" ] || exec_as_user mkdir -p "$dir"
 }
 export -f is_dir_present_or_mkdir_as_user
 
@@ -674,13 +656,6 @@ reset_dir_as_user() {
   is_dir_present_or_mkdir_as_user "$dir"
 }
 export -f reset_dir_as_user
-
-is_file_present_and_rmfile_as_user() {
-  local file="$1"
-  [ -f "$file" ] || return 0
-  [ -f "$file" ] && $ExeAsUser rm -f "$file"
-}
-export -f is_file_present_and_rmfile_as_user
 
 add_to_user_crontab() {
   local crontab_line_to_add="$1"
@@ -701,10 +676,10 @@ exec_graphic_app_with_user_privileges() {
   sudo -u "$local_user" timeout 10 "$1"
 }
 # cette commande permet de lancer audacity depuis l'utilisateur root :
-# DISPLAY=:0 setsid sudo -u "$local_user" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" audacity &>/dev/null
+# DISPLAY=:0 setsid sudo -u "$local_user" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" audacity &>/dev/null
 # quit_graceffuly_graphic_apps_from_dbus () {
 #   graphic_application="$1"
-# DISPLAY=:0 sudo -u "$local_user" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" sh -s << EOF
+# DISPLAY=:0 sudo -u "$local_user" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" sh -s << EOF
 # gdbus call \
 #   --session \
 #   --dest org.gnome.Shell \
@@ -720,6 +695,23 @@ exec_graphic_app_with_user_privileges() {
 # quit_graceffuly_graphic_apps_from_dbus "Audacity"
 # Attention la valeur dans le includes() est sensible à la casse.
 # A noter aussi que l'utilisation de org.gnome.Shell.Eval avec dbus ne sera plus possible à partir de Gnome 41
+
+# Run a command as $local_user, including functions and variables defined in this script.
+# sudo does not go through a shell: it only runs real binaries found in $PATH, and its
+# env_reset drops exported functions (BASH_FUNC_*), so "sudo -u user my_func" fails even
+# with "export -f". To work around this, we start a bash as the target user and prepend
+# the definitions to the command string:
+#   - "declare -f" serializes every function currently defined, so no list to maintain.
+#   - "declare -p" serializes only variables whose name contains a lowercase letter
+#     (local_user, ExeAsUser...). Bash and system variables are all uppercase, so this
+#     avoids readonly errors (UID, EUID...) and keeps the target user's own HOME, USER, PATH.
+# Variables named fully in uppercase are therefore NOT forwarded: name them accordingly.
+# Limit: the whole generated string is a single argument, capped at 128 KiB by Linux.
+exec_as_user() {
+  local -a vars
+  mapfile -t vars < <(compgen -v | grep '[a-z]')
+  sudo -u "$local_user" bash -c "$(declare -f); $(declare -p "${vars[@]}"); \"\$@\"" exec_as_user "$@"
+}
 
 ################################################################################
 ## remise au propre du terminal
@@ -998,6 +990,24 @@ configure_debconf
 # récupérer les infos obtenus et les injecter dans debconf-set-selections comme suit echo 'INFO' | debconf-set-selections
 ################################################################################
 
+
+displayandexec "Install des paquets strictement utiles de Gnome     " "\
+$AG -o DPkg::Options::=--force-confnew -o DPkg::Options::=--force-confmiss install -y --no-install-recommends \
+nautilus \
+gnome-terminal \
+gnome-keyring \
+libpam-gnome-keyring \
+xdg-desktop-portal-gnome \
+dconf-service \
+gsettings-desktop-schemas \
+adwaita-icon-theme \
+fonts-cantarell \
+gvfs \
+gvfs-backends \
+xwayland \
+at-spi2-core"
+echo 'APT::Install-Recommends "false";' > /etc/apt/apt.conf.d/99no-recommends
+
 ################################################################################
 ## Update PCI ID list
 ##------------------------------------------------------------------------------
@@ -1121,11 +1131,10 @@ install_debian_apt_package() {
   displayandexec "Installation de dctrl-tools                         " "$AGI dctrl-tools" # Command-line tools to process Debian package information
   displayandexec "Installation de chkrootkit                          " "$AGI chkrootkit"
   displayandexec "Installation de chromium                            " "$AGI chromium-l10n"
-  displayandexec "Installation de clamav                              " "$AGI clamav clamtk clamtk-gnome libclamunrar"
+  displayandexec "Installation de clamav                              " "$AGI clamav clamtk libclamunrar"
   displayandexec "Installation de cups                                " "$AGI cups"
   displayandexec "Installation de curl                                " "$AGI curl"
   displayandexec "Installation de debconf-utils                       " "$AGI debconf-utils"
-  displayandexec "Installation de evince                              " "$AGI evince"
   displayandexec "Installation de firefox-esr-l10n-fr                 " "$AGI firefox-esr-l10n-fr"
   displayandexec "Installation de firejail                            " "$AGI firejail firejail-profiles"
   displayandexec "Installation de firewalld                           " "$AGI firewalld"
@@ -1143,12 +1152,12 @@ install_debian_apt_package() {
   displayandexec "Installation de lz4                                 " "$AGI lz4"
   displayandexec "Installation de macchanger                          " "$AGI macchanger"
   displayandexec "Installation de make                                " "$AGI make"
-  displayandexec "Installation de mpv                                 " "$AGI mpv youtube-dl- yt-dlp-"
+  # displayandexec "Installation de mpv                                 " "$AGI mpv youtube-dl- yt-dlp-"
   # on n'install pas la dépendance youtube-dl requise par mpv car la version des dépots debian est trop ancienne
   # ref : [ubuntu - How do I get apt-get to ignore some dependencies? - Server Fault](https://serverfault.com/questions/250224/how-do-i-get-apt-get-to-ignore-some-dependencies/663803#663803)
   displayandexec "Installation de nbd-client                          " "$AGI nbd-client"
-  displayandexec "Installation de network-manager-openvpn-gnome       " "$AGI network-manager-openvpn-gnome"
-  displayandexec "Installation de network-manager-vpnc-gnome          " "$AGI network-manager-vpnc-gnome"
+  # displayandexec "Installation de network-manager-openvpn-gnome       " "$AGI network-manager-openvpn-gnome" # Inutil après le passage à Niri/Noctalia
+  # displayandexec "Installation de network-manager-vpnc-gnome          " "$AGI network-manager-vpnc-gnome" # Inutil après le passage à Niri/Noctalia
   displayandexec "Installation de nfs-common                          " "$AGI nfs-common"
   displayandexec "Installation de openvpn                             " "$AGI openvpn"
   displayandexec "Installation de pipx                                " "$AGI pipx"
@@ -1171,7 +1180,6 @@ install_debian_apt_package() {
   displayandexec "Installation de xorriso                             " "$AGI xorriso"
   displayandexec "Installation de xxd                                 " "$AGI xxd"
   displayandexec "Installation de xz-utils                            " "$AGI xz-utils"
-  displayandexec "Installation de yersinia                            " "$AGI yersinia" # à réflechir si c'est encore utile
   # displayandexec "Installation de zenmap                              " "$AGI zenmap"
   # zenmap n'est pas dispo dans debian bullseye car python2 est EOL, pour traquer l'avencement du portage du code vers python3 : https://github.com/nmap/nmap/issues/1176
   displayandexec "Installation de zip                                 " "$AGI zip"
@@ -1203,7 +1211,6 @@ firejail-profiles
 freerdp3-sdl
 curl
 '
-#remmina # useless after switching installation to flatpak
 
 check_and_install_package_from_backports() {
   for package in $package_to_install_from_backports_if_available; do
@@ -1377,7 +1384,6 @@ install_nix_packages() {
   displayandexec "Installation de sg3_utils                           " "install_with_nix_pm nixpkgs#sg3_utils"
   displayandexec "Installation de glow                                " "install_with_nix_pm nixpkgs#nixpkgs#glow"
   displayandexec "Installation de bat                                 " "install_with_nix_pm nixpkgs#bat"
-  displayandexec "Installation de xxhash                              " "install_with_nix_pm nixpkgs#xxhash"
   displayandexec "Installation de sqlite                              " "install_with_nix_pm nixpkgs#sqlite"
   displayandexec "Installation de gocrypt                             " "install_with_nix_pm nixpkgs#gocryptfs"
   displayandexec "Installation de ocrfeeder                           " "install_with_nix_pm nixpkgs#ocrfeeder"
@@ -1403,6 +1409,13 @@ install_nix_packages() {
   displayandexec "Installation de marktext                            " "install_with_nix_pm nixpkgs#marktext"
   displayandexec "Installation de passt                               " "install_with_nix_pm nixpkgs#passt"
   displayandexec "Installation de deno                                " "install_with_nix_pm nixpkgs#deno" # need after yt-dlp v2025.11.12
+  displayandexec "Installation de secure-delete                       " "install_with_nix_pm nixpkgs#thc-secure-delete"
+  displayandexec "Installation de veracrypt                           " "NIXPKGS_ALLOW_UNFREE=1 install_with_nix_pm nixpkgs#veracrypt --impure"
+  displayandexec "Installation de hashcat                             " "install_with_nix_pm nixpkgs#hashcat"
+  displayandexec "Installation de mpv                                 " "install_with_nix_pm nixpkgs#mpv"
+  
+
+
 
 
  
@@ -1411,6 +1424,20 @@ install_nix_packages() {
   # on désactive l'install de mediainfo et mediainfo-gui car ils n'ont pas l'air de fonctionner, en tout cas, la commande ne retourne rien du tout sur un fichier vidéo pour lequel on obtient un output correct avec la paquet mediainfo de Debian
   # si jamais on passe à l'install via Nix, il faudra supprimer l'install via apt dans la fonction install_debian_apt_package
 
+  displayandexec "Installation de xxhash                              " "install_with_nix_pm nixpkgs#xxhash"
+  install_xxhsum_binary() {
+    xxhsum_path=$(command -v xxhsum)
+    if [ -n "$xxhsum_path" ] \
+      && [ "${xxhsum_path#/nix/store/}" = "$xxhsum_path" ] \
+      && [ ! -e "${xxhsum_path%/*}/xxh128sum" ]; then
+      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh32sum
+      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh64sum
+      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh128sum
+      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh3sum
+    fi
+  }
+  export -f install_xxhsum_binary
+  exec_as_user install_xxhsum_binary
 
   displayandexec "Installation de 7-Zip                               " "install_with_nix_pm nixpkgs#_7zz"
   # à priori, il faut désormais installer plutôt 7zz (nixpkgs#_7zz)
@@ -1418,21 +1445,14 @@ install_nix_packages() {
   # il faudra peut-être faire un lien symbolique pour pouvoir utiliser 7z à la place de 7zz
   # ln -s $HOME/.nix-profile/bin/7zz $HOME/.local/bin/7z
 
-  # displayandexec "Installation de secure-delete                       " "install_with_nix_pm nixpkgs#thc-secure-delete"
-  # ne fonctionne pas !
-  # [Build failure: thc-secure-delete · Issue #480247 · NixOS/nixpkgs](https://github.com/NixOS/nixpkgs/issues/480247)
-  # [thc-secure-delete: fix build with gcc15 by wishstudio · Pull Request #512643 · NixOS/nixpkgs](https://github.com/NixOS/nixpkgs/pull/512643)
-
   # displayandexec "Installation de bpftool                             " "install_with_nix_pm nixpkgs#bpftools"
   # à voir si on l'install via Nix ou si on conserve l'install via apt car bpftool dépends grandement de la version du kernel
   # si jamais on passe à l'install via Nix, il faudra supprimer l'install via apt dans la fonction install_debian_apt_package
 
-  # on pourra surement installer hashcat via nix
-  # displayandexec "Installation de hashcat                             " "install_with_nix_pm nixpkgs#hashcat"
 }
 
 create_mpv_wrapper() {
-  $ExeAsUser cat> /home/"$local_user"/.local/bin/mpv << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.local/bin/mpv << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -1447,10 +1467,10 @@ fix_graphic_hwdec_with_nix_software() {
   create_mpv_wrapper
 }
 
-install_claude_microvm() {
-  displayandexec "Installation de claude-microvm                      " "install_with_nix_pm github:systemstart/claude-microvm"
+install_agent_vm() {
+  displayandexec "Installation de agent-vm                            " "install_with_nix_pm github:nix-gizmos/agent-vm"
   is_dir_present_or_mkdir_as_user "/home/$local_user/.ai_workdir"
-  $ExeAsUser cat> /home/"$local_user"/.local/bin/claude-code << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.local/bin/claude-code << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -1459,7 +1479,7 @@ exec microvm-run claude "$@"
 EOF
   displayandexec "Création du wrapper pour Claude Code                " "chmod +x /home/"$local_user"/.local/bin/claude-code"
 }
-install_claude_microvm
+install_agent_vm
 ################################################################################
 
 install_nix
@@ -1479,51 +1499,6 @@ echo ''
 # création du répertoire qui contiendra les logiciels avec une installation spéciale
 manual_install_dir='/opt/manual_install'
 execandlog "is_dir_present_or_mkdir "$manual_install_dir""
-
-################################################################################
-## instalation de Veracrypt
-##------------------------------------------------------------------------------
-install_veracrypt() {
-  local tmp_dir="$(mktemp -d)"
-  displayandexec "Installation de veracrypt                           " "\
-  $WGET -P "$tmp_dir" https://launchpad.net/veracrypt/trunk/"$(tr '[:upper:]' '[:lower:]' <<< "$veracrypt_version")"/+download/veracrypt-"$veracrypt_version"-setup.tar.bz2 && \
-  tar xjf "$tmp_dir"/veracrypt-"$veracrypt_version"-setup.tar.bz2 --directory="$tmp_dir" && \
-  "$tmp_dir"/veracrypt-"$veracrypt_version"-setup-gui-x64 --nox11 --noexec --target "$tmp_dir" && \
-  tail -n +\$(sed -n 's/.*PACKAGE_START=\([0-9]*\).*/\1/p' "$tmp_dir"/veracrypt_install_gui_x64.sh) "$tmp_dir"/veracrypt_install_gui_x64.sh > "$tmp_dir"/veracrypt_installer.tar && \
-  tar -C / --no-overwrite-dir -xpzvf "$tmp_dir"/veracrypt_installer.tar; \
-  rm -rf "$tmp_dir""
-}
-# on backslash le retour de la command sed car elle est executer dans un bash -c
-# https://stackoverflow.com/questions/1711970/i-cant-seem-to-use-the-bash-c-option-with-arguments-after-the-c-option-st
-
-# ancienne version de l'URL (fonctione très bien quand la version est sous la forme 1.24)
-# $WGET -P "$tmp_dir" https://launchpad.net/veracrypt/trunk/"$veracrypt_version"/+download/veracrypt-"$veracrypt_version"-setup.tar.bz2 && \
-# "$(tr '[:upper:]' '[:lower:]' <<< "$veracrypt_version")" permet de corriger l'URL lorsque la version est sous la forme 1.24-Update7 car l'URL de téléchargement est comme ceci (u en lower) :
-# https://launchpad.net/veracrypt/trunk/1.24-update7/+download/veracrypt-1.24-Update7-setup.tar.bz2
-################################################################################
-
-################################################################################
-## instalation de Spotify
-##------------------------------------------------------------------------------
-install_spotify() {
-  cat> /etc/apt/sources.list.d/spotify.list << 'EOF'
-deb [signed-by=/usr/share/keyrings/spotify-archive-keyring.gpg] http://repository.spotify.com stable non-free
-EOF
-  spotify_repo_gpg_pubkey="$($CURL 'https://www.spotify.com/download/linux/' | tr -s '<' '\n' | grep -Po '(/pubkey_)\K[[:xdigit:]]+(?=.gpg)+')"
-  displayandexec "Installation de spotify                             " "\
-  is_file_present_and_rmfile "/usr/share/keyrings/spotify-archive-keyring.gpg" && \
-  $CURL 'https://download.spotify.com/debian/pubkey_'"$spotify_repo_gpg_pubkey"'.asc' | gpg --dearmor --output /usr/share/keyrings/spotify-archive-keyring.gpg && \
-  $AG update && \
-  $AGI spotify-client"
-}
-# pour obtenir la clé publique lorsqu'elle expire : https://www.spotify.com/fr/download/linux/
-
-# Pour changer la clé après coup :
-# spotify_repo_gpg_pubkey="$(curl -sL 'https://www.spotify.com/download/linux/' | tr -s '<' '\n' | grep -Po '(/pubkey_)\K[[:xdigit:]]+(?=.asc)+')" && \
-# sudo rm -f "/usr/share/keyrings/spotify-archive-keyring.gpg" && \
-# curl -sL 'https://download.spotify.com/debian/pubkey_'"$spotify_repo_gpg_pubkey"'.asc' | sudo gpg --dearmor --output /usr/share/keyrings/spotify-archive-keyring.gpg && \
-# apt-get update
-################################################################################
 
 ################################################################################
 ## instalation de apt-fast
@@ -1568,101 +1543,9 @@ EOF
 ################################################################################
 ## instalation de VirtualBox
 ##------------------------------------------------------------------------------
-install_virtualbox() {
-  displayandexec "Installation des dépendances de VirtualBox          " "set +x && $AGI dkms"
-  displayandexec "Installation de VirtualBox                          " "\
-  echo 'deb [signed-by=/usr/share/keyrings/virtualbox-archive-keyring.gpg] https://download.virtualbox.org/virtualbox/debian bookworm contrib' > /etc/apt/sources.list.d/virtualbox.list && \
-  is_file_present_and_rmfile "/usr/share/keyrings/virtualbox-archive-keyring.gpg" && \
-  $WGET --output-document - 'https://www.virtualbox.org/download/oracle_vbox_2016.asc' | gpg --dearmor --output /usr/share/keyrings/virtualbox-archive-keyring.gpg && \
-  $AG update && \
-  $AGI virtualbox-7.0"
-  local tmp_dir="$(mktemp -d)"
-  virtualbox_version="$(virtualbox --help 2>/dev/null | grep -Po '( v)\K[0-9]+\.[0-9]+\.[0-9]+')"
-  displayandexec "Installation de VM VirtualBox Extension Pack        " "\
-  $WGET -P "$tmp_dir" https://download.virtualbox.org/virtualbox/"$virtualbox_version"/Oracle_VM_VirtualBox_Extension_Pack-"$virtualbox_version".vbox-extpack && \
-  echo y | /usr/bin/VBoxManage extpack install --replace "$tmp_dir"/Oracle_VM_VirtualBox_Extension_Pack-"$virtualbox_version".vbox-extpack; \
-  rm -rf "$tmp_dir""
-  # Une solution qui devrait marché mais il faut avoir le hachage de la licence pour pouvoir l'executer et on obtient le hachage qu'en lançant une première fois la commande
-  # VBoxManage extpack install --replace Oracle_VM_VirtualBox_Extension_Pack-$virtualbox_version.vbox-extpack --accept-license --accept-license=56be48f923303c8cababb0bb4c478284b688ed23f16d775d729b89a2e8e5f9eb
-  # https://www.virtualbox.org/ticket/16674
-  # Pour lister les extensions virutlabox une fois l'installation terminé : VBoxManage list extpacks
-  # Pour supprimer une ancienne version du pack d'extension :
-  # sudo VBoxManage extpack uninstall "Oracle VM VirtualBox Extension Pack" && sudo VBoxManage extpack cleanup
-
-  configure_SecureBoot_params() {
-    # création du dossier qui contiendra les signatures pour le SecureBoot
-    [ -d /usr/share/manual_sign_kernel_module ] && mv /usr/share/manual_sign_kernel_module /usr/share/manual_sign_kernel_module.bkp_"$now"
-    mkdir /usr/share/manual_sign_kernel_module
-    # création du script qui permet de signer les modules vboxdrv vboxnetflt vboxnetadp vboxpci pour VirtualBox
-    cat> /opt/sign_virtualbox_kernel_module.sh << 'EOF'
-#!/bin/bash
-
-# Test que le script est lancer en root
-if [ $EUID != 0 ]; then
-  echo "Le script doit être executer en root: # sudo $0" 1>&2
-  exit 1
-fi
-
-UNAMER="$(uname -r)"
-
-mkdir -p /usr/share/manual_sign_kernel_module/virtualbox
-cd /usr/share/manual_sign_kernel_module/virtualbox
-
-virtualbox_modules='
-vboxdrv
-vboxnetflt
-vboxnetadp
-vboxpci
-'
-
-for module in $virtualbox_modules; do
-  openssl req \
-    -new \
-    -x509 \
-    -newkey rsa:2048 \
-    -keyout "$module".priv \
-    -outform DER \
-    -out "$module".der \
-    -nodes \
-    -days 36500 \
-    -subj "/CN="$module"/" && \
-  /usr/src/linux-headers-"$UNAMER"/scripts/sign-file \
-    sha512 \
-    ./"$module".priv \
-    ./"$module".der \
-    /lib/modules/"$UNAMER"/misc/"$module".ko
-done
-
-# openssl req -new -x509 -newkey rsa:2048 -keyout vboxnetflt.priv -outform DER -out vboxnetflt.der -nodes -days 36500 -subj "/CN=vboxnetflt/"
-# /usr/src/linux-headers-"$UNAMER"/scripts/sign-file sha512 ./vboxnetflt.priv ./vboxnetflt.der /lib/modules/"$UNAMER"/misc/vboxnetflt.ko
-
-# openssl req -new -x509 -newkey rsa:2048 -keyout vboxnetadp.priv -outform DER -out vboxnetadp.der -nodes -days 36500 -subj "/CN=vboxnetadp/"
-# /usr/src/linux-headers-"$UNAMER"/scripts/sign-file sha512 ./vboxnetadp.priv ./vboxnetadp.der /lib/modules/"$UNAMER"/misc/vboxnetadp.ko
-
-# openssl req -new -x509 -newkey rsa:2048 -keyout vboxpci.priv -outform DER -out vboxpci.der -nodes -days 36500 -subj "/CN=vboxpci/"
-# /usr/src/linux-headers-"$UNAMER"/scripts/sign-file sha512 ./vboxpci.priv ./vboxpci.der /lib/modules/"$UNAMER"/misc/vboxpci.ko
-
-mokutil --import vboxdrv.der
-mokutil --import vboxnetflt.der
-mokutil --import vboxnetadp.der
-mokutil --import vboxpci.der
-# normallement on peut faire le mokutil avec l'import de plusieurs fichiers en même temps, il faudra tester si c'est possible avant d'intégrer la ligne suivante dans le script
-#mokutil --import vboxdrv.der vboxnetflt.der vboxnetadp.der vboxpci.der
-
-reboot
-EOF
-    chmod +x /opt/sign_virtualbox_kernel_module.sh
-  }
-  # ref : [Debian, SecureBoot et les modules noyaux DKMS - Where is it?](https://medspx.fr/blog/Debian/secure_boot_dkms/)
-
-  if [ "$secureboot_enable" == 1 ]; then
-    configure_SecureBoot_params
-  fi
-}
-
 install_virtualbox_kvmenabled_with_nix() {
   is_dir_present_or_mkdir_as_user "/home/$local_user/.config/nix-flakes/virtualbox/"
-  $ExeAsUser cat> /home/"$local_user"/.config/nix-flakes/virtualbox/flake.nix << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.config/nix-flakes/virtualbox/flake.nix << 'EOF'
 {
   description = "VirtualBox with KVM backend";
 
@@ -1682,8 +1565,8 @@ install_virtualbox_kvmenabled_with_nix() {
     };
 }
 EOF
-  $ExeAsUser nix profile add /home/"$local_user"/.config/nix-flakes/virtualbox#virtualbox
-  $ExeAsUser nix flake update --flake /home/"$local_user"/.config/nix-flakes/virtualbox
+  exec_as_user nix profile add /home/"$local_user"/.config/nix-flakes/virtualbox#virtualbox
+  exec_as_user nix flake update --flake /home/"$local_user"/.config/nix-flakes/virtualbox
 }
 ################################################################################
 
@@ -1749,7 +1632,7 @@ Signed-By: /usr/share/keyrings/signal-archive-keyring.gpg
 EOF
   displayandexec "Installation de Signal                              " "\
   is_file_present_and_rmfile "/usr/share/keyrings/signal-archive-keyring.gpg" && \
-  $CURL 'https://updates.signal.org/desktop/apt/keys.asc' | gpg --dearmor --output /usr/share/keyrings/signal-archive-keyring.gpg && \
+  my_curl 'https://updates.signal.org/desktop/apt/keys.asc' | gpg --dearmor --output /usr/share/keyrings/signal-archive-keyring.gpg && \
   $AG update && \
   $AGI signal-desktop"
 }
@@ -1761,15 +1644,9 @@ EOF
 ## instalation de yt-dlp
 ##------------------------------------------------------------------------------
 install_yt-dlp() {
-  # local tmp_dir="$(mktemp -d)"
-  # displayandexec "Installation de deno (need after yt-dlp v2025.11.12)" "\
-  # $WGET -P "$tmp_dir" https://github.com/denoland/deno/releases/download/v"$deno_version"/deno-x86_64-unknown-linux-gnu.zip && \
-  # $ExeAsUser unzip "$tmp_dir"/deno-x86_64-unknown-linux-gnu.zip -d "$my_user_bin_path"/; \
-  # rm -rf "$tmp_dir""
-
   displayandexec "Installation de yt-dlp                              " "\
   is_file_present_and_rmfile ""$my_user_bin_path"/yt-dlp" && \
-  $ExeAsUser $CURL --output "$my_user_bin_path"/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/download/"$ytdlp_version"/yt-dlp_linux  && \
+  exec_as_user my_curl --output "$my_user_bin_path"/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/download/"$ytdlp_version"/yt-dlp_linux  && \
   chmod +x "$my_user_bin_path"/yt-dlp"
 }
 ################################################################################
@@ -1817,28 +1694,12 @@ install_opensnitch() {
 ##------------------------------------------------------------------------------
 install_ansible() {
   displayandexec "Installation de Ansible                             " "\
-  $ExeAsUser pipx install --include-deps ansible && \
-  $ExeAsUser pipx inject ansible proxmoxer && \
-  $ExeAsUser pipx inject --include-deps --include-apps ansible requests && \
-  $ExeAsUser pipx inject ansible pykeepass"
+  exec_as_user pipx install --include-deps ansible && \
+  exec_as_user pipx inject ansible proxmoxer && \
+  exec_as_user pipx inject --include-deps --include-apps ansible requests && \
+  exec_as_user pipx inject ansible pykeepass"
 }
 # ref : [pipx install ansible - No binaries associated with this package. · Issue #20 · pypa/pipx](https://github.com/pypa/pipx/issues/20#issuecomment-1346446624)
-################################################################################
-
-################################################################################
-## instalation de Hashcat
-##------------------------------------------------------------------------------
-install_hashcat() {
-  local tmp_dir="$(mktemp -d)"
-  displayandexec "Installation de Hashcat                             " "\
-  $WGET -P "$tmp_dir" https://github.com/hashcat/hashcat/releases/download/v"$hashcat_version"/hashcat-"$hashcat_version".7z && \
-  reset_dir ""$manual_install_dir"/hashcat/" && \
-  7z x "$tmp_dir"/hashcat-"$hashcat_version".7z -o"$manual_install_dir"/hashcat && \
-  chown -R "$local_user":"$local_user" "$manual_install_dir"/hashcat && \
-  ln -s "$manual_install_dir"/hashcat/hashcat-"$hashcat_version"/hashcat.bin "$my_user_bin_path"/hashcat; \
-  rm -rf "$tmp_dir""
-# hashcat a besoin d'être capable d'écrire dans son répertoire, il faut donc soit associer le répertoire à l'utilisateur soit le lancer en sudo
-}
 ################################################################################
 
 ################################################################################
@@ -1857,7 +1718,7 @@ install_sshuttle() {
 ##------------------------------------------------------------------------------
 install_weasyprint() {
   displayandexec "Installation de weasyprint                          " "\
-  $ExeAsUser pipx install weasyprint"
+  exec_as_user pipx install weasyprint"
 }
 ################################################################################
 
@@ -1917,7 +1778,7 @@ Signed-By: /usr/share/keyrings/vscode-archive-keyring.gpg
 EOF
   displayandexec "Installation de vscode                              " "\
   is_file_present_and_rmfile "/usr/share/keyrings/vscode-archive-keyring.gpg" && \
-  $CURL 'https://packages.microsoft.com/keys/microsoft.asc' | gpg --dearmor --output /usr/share/keyrings/vscode-archive-keyring.gpg && \
+  my_curl 'https://packages.microsoft.com/keys/microsoft.asc' | gpg --dearmor --output /usr/share/keyrings/vscode-archive-keyring.gpg && \
   $AG update && \
   $AGI code"
 }
@@ -1948,7 +1809,7 @@ EOF
 ##------------------------------------------------------------------------------
 install_ventoy() {
   local tmp_dir="$(mktemp -d)"
-  $ExeAsUser cat> "$my_user_bin_path"/ventoy << EOF
+  exec_as_user cat> "$my_user_bin_path"/ventoy << EOF
 #!/bin/bash
 sudo $manual_install_dir/ventoy/ventoy-$ventoy_version/VentoyGUI.x86_64
 EOF
@@ -1981,32 +1842,31 @@ EOF
 ################################################################################
 
 ################################################################################
-## instalation de Glow
-##------------------------------------------------------------------------------
-install_glow() {
-  cat> /etc/apt/sources.list.d/charm.sources << 'EOF'
-Types: deb
-URIs: https://repo.charm.sh/apt/
-Suites: *
-Components: *
-Signed-By: /usr/share/keyrings/charm-archive-keyring.gpg
-EOF
-  displayandexec "Installation de Glow                                " "\
-  is_file_present_and_rmfile "/usr/share/keyrings/charm-archive-keyring.gpg" && \
-  $WGET --output-document - 'https://repo.charm.sh/apt/gpg.key' | gpg --dearmor --output /usr/share/keyrings/charm-archive-keyring.gpg && \
-  $AG update && \
-  $AGI glow"
-}
-################################################################################
-
-################################################################################
 ## instalation de MarkItDown
 ##------------------------------------------------------------------------------
 install_markitdown() {
   displayandexec "Installation de markitdown                          " "\
-  $ExeAsUser pipx install 'markitdown[pdf, docx, pptx, xlsx, xls, audio-transcription, youtube-transcription]'"
+  exec_as_user pipx install 'markitdown[pdf, docx, pptx, xlsx, xls, audio-transcription, youtube-transcription]'"
 }
 # https://github.com/microsoft/markitdown
+################################################################################
+
+################################################################################
+## instalation de ViewSkater
+##------------------------------------------------------------------------------
+install_viewskater() {
+  displayandexec "Installation de ViewSkater                          " "\
+  viewskater_dir="$manual_install_dir/ViewSkater" && \
+  reset_dir ${viewskater_dir} && \
+  desktop_dir="/home/$local_user/.local/share/applications" && \
+  desktop_file="$desktop_dir/viewskater.desktop" && \
+  mkdir -p "$manual_install_dir/ViewSkater/" && \
+  my_curl --output-dir "$manual_install_dir"/ViewSkater/ --remote-name https://github.com/ggand0/viewskater/releases/download/"$viewskater_version"/viewskater-egui_"$viewskater_version".AppImage && \
+  chmod +x "$manual_install_dir"/ViewSkater/viewskater-egui_"$viewskater_version".AppImage && \
+  my_curl --output-dir "$viewskater_dir" --remote-name 'https://raw.githubusercontent.com/ggand0/viewskater/refs/heads/main/assets/icon_256.png' && \
+  exec_as_user my_curl --output "$desktop_file" 'https://raw.githubusercontent.com/ggand0/viewskater/refs/heads/main/cargo-appimage.desktop' && \
+  exec_as_user sed -i -e "s|^Exec=.*|Exec=$viewskater_dir/viewskater-egui_${viewskater_version}.AppImage %f|" -e "s|^Icon=.*|Icon=$viewskater_dir/icon_256.png|" "$desktop_file""
+}
 ################################################################################
 
 ################################################################################
@@ -2015,46 +1875,49 @@ install_markitdown() {
 install_flatpak() {
   displayandexec "Installation de Flatpak                             " "\
   $AGI flatpak && \
-  $ExeAsUser flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo"
+  exec_as_user flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo"
 }
 
 install_flatpak_software() {
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.onlyoffice.desktopeditors" # onlyoffice
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.remmina.Remmina" # remmina
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.geeqie.Geeqie" # geeqie
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub fr.handbrake.ghb" # handbrake
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.jgraph.drawio.desktop" # drawio
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.bunkus.mkvtoolnix-gui" # mkvtoolnix
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub io.github.flattool.Warehouse" # flattool
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.virt_manager.virt-viewer" # virt-viewer
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.shotcut.Shotcut" # shotcut
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.kde.krita" # krita
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.spotify.Client" # spotify
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.github.tchx84.Flatseal" # flatseal
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.filezillaproject.Filezilla" # filezilla
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.inkscape.Inkscape" # inkscape
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.github.xournalpp.xournalpp" # xournalpp
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.saivert.pwvucontrol" # pwvucontrol
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.calibre_ebook.calibre" # calibre
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.audacityteam.Audacity" # audacity
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.kde.dolphin" # dolphin
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub io.github.totoshko88.RustConn" #RustConn
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub dev.zed.Zed" # Zed
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.gnome.Loupe" # Loupe (remplace EOG, ref : [Why GNOME Replaced Eye of GNOME with Loupe as the Default Image Viewer | Linux Journal](https://www.linuxjournal.com/content/why-gnome-replaced-eye-gnome-loupe-default-image-viewer))
-  execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub org.gnome.Papers" # Papers
-  # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub page.codeberg.censor.Censor" # Censor
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.onlyoffice.desktopeditors" # onlyoffice
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.remmina.Remmina" # remmina
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.geeqie.Geeqie" # geeqie
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub fr.handbrake.ghb" # handbrake
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.jgraph.drawio.desktop" # drawio
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.bunkus.mkvtoolnix-gui" # mkvtoolnix
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub io.github.flattool.Warehouse" # flattool
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.virt_manager.virt-viewer" # virt-viewer
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.shotcut.Shotcut" # shotcut
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.kde.krita" # krita
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.spotify.Client" # spotify
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.github.tchx84.Flatseal" # flatseal
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.filezillaproject.Filezilla" # filezilla
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.inkscape.Inkscape" # inkscape
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.github.xournalpp.xournalpp" # xournalpp
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.saivert.pwvucontrol" # pwvucontrol
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.calibre_ebook.calibre" # calibre
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.audacityteam.Audacity" # audacity
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.kde.dolphin" # dolphin
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub io.github.totoshko88.RustConn" #RustConn
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub dev.zed.Zed" # Zed
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.gnome.Loupe" # Loupe (remplace EOG, ref : [Why GNOME Replaced Eye of GNOME with Loupe as the Default Image Viewer | Linux Journal](https://www.linuxjournal.com/content/why-gnome-replaced-eye-gnome-loupe-default-image-viewer))
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.gnome.Papers" # Papers (remplace Evince)
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.github.PintaProject.Pinta" # Pinta
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub org.gnome.Calculator" # Gnome Calculator
+  execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub io.github.picocrypt_ng.Picocrypt-NG" # Picocrypt NG
+  # execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub page.codeberg.censor.Censor" # Censor
 
-  # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.vscodium.codium" # vscodium
-  # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub io.github.tobagin.Ntfyr" # Ntfyr
+  # execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.vscodium.codium" # vscodium
+  # execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub io.github.tobagin.Ntfyr" # Ntfyr
 
-  # execandlog "$ExeAsUser flatpak install --user --assumeyes --noninteractive flathub com.github.marktext.marktext" # MarkText
+  # execandlog "exec_as_user flatpak install --user --assumeyes --noninteractive flathub com.github.marktext.marktext" # MarkText
   # normallement on installerai MarkText via flatpak au lieu de Nix, mais on ne le fait pas à cause des ces issues :
   # [Flathub Verification · Issue #3781 · marktext/marktext](https://github.com/marktext/marktext/issues/3781)
   # [Flatpak runtime is end-of-life and needs update · Issue #4086 · marktext/marktext](https://github.com/marktext/marktext/issues/4086)
   # [Request: build new flatpak to remove end-of-life warnings · Issue #4099 · marktext/marktext](https://github.com/marktext/marktext/issues/4099)
 
   # à noter que la commande suivante est nécessaire pour que drawio puisse ouvrir directement (depuis Nautilus) des fichiers drawio
-  execandlog "$ExeAsUser flatpak override --user --filesystem=home com.jgraph.drawio.desktop"
+  execandlog "exec_as_user flatpak override --user --filesystem=home com.jgraph.drawio.desktop"
 }
 # flatpak list --app
 # flatpak history
@@ -2079,8 +1942,6 @@ http://ppa.launchpad.net/teejee2008/timeshift/ubuntu
 https://brave-browser-apt-release.s3.brave.com
 '
 # https://packages.microsoft.com/repos/code
-# http://repository.spotify.com
-# https://packagecloud.io/asbru-cm/asbru-cm/debian
 
 for url in $repo_url; do
   echo "$url"
@@ -2098,12 +1959,8 @@ check_latest_version_manual_install_apps
 # }
 
 install_all_manual_install_apps_trixie() {
-  # install_winscp
-  install_veracrypt
-  # install_spotify
   install_apt-fast
   install_typora
-  # install_virtualbox
   install_keepassxc
   install_etcher
   install_signal
@@ -2111,7 +1968,6 @@ install_all_manual_install_apps_trixie() {
   install_joplin
   install_opensnitch
   install_ansible
-  install_hashcat
   install_sshuttle
   install_weasyprint
   install_timeshift
@@ -2120,9 +1976,9 @@ install_all_manual_install_apps_trixie() {
   install_ventoy
   install_bindtointerface
   install_flatpak
-  # install_glow
   install_markitdown
   install_virtualbox_kvmenabled_with_nix
+  install_viewskater
 }
 
 if [ -z "$fisrt_time_script_executed" ]; then
@@ -2184,35 +2040,10 @@ install_sysupdate() {
 ################################################################################
 
 ################################################################################
-## install du script check_backport_update
-##------------------------------------------------------------------------------
-install_check_backport_update() {
-  # porbablement qu'il vaudrait lister les paquets qui peuvent être mis à jours avec sudo apt-get update && sudo apt list --upgradable
-  # certainement avec quelque chose comme : awk '/~bpo/ && /.bpo/ {print $0}' <(sudo apt list --upgradable 2>/dev/null)
-  # c'est beaucoup plus rapide
-  $ExeAsUser cat> "$my_user_bin_path"/check_backport_update << 'EOF'
-#!/bin/bash
-# __my_script__
-
-debian_release="$(lsb_release -sc)"
-list_backport="$(dpkg-query -W | awk '/~bpo/{print $1}')"
-
-while read package; do
-  sudo apt-get upgrade -s -t "$debian_release"-backports "$package" | grep 'est déjà la version la plus récente'
-done <<< "$list_backport"
-
-exit 0
-EOF
-  displayandexec "Installation du script check_backport_update        " "\
-  chmod +x "$my_user_bin_path"/check_backport_update"
-}
-################################################################################
-
-################################################################################
 ## install du script wsudo
 ##------------------------------------------------------------------------------
 install_wsudo() {
-  $ExeAsUser cat> "$my_user_bin_path"/wsudo << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/wsudo << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2233,11 +2064,11 @@ EOF
 ## install du script launch_url_file
 ##------------------------------------------------------------------------------
 install_launch_url_file() {
-  $ExeAsUser cat> "$my_user_bin_path"/launch_url_file << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/launch_url_file << 'EOF'
 #!/bin/bash
 # __my_script__
 
-chromium "$(tail -n 1 "$@" | cut -c 5-)"
+xdg-open "$(tail -n 1 "$@" | cut -c 5-)"
 EOF
   displayandexec "Installation du script launch_url_file              " "\
   chmod +x "$my_user_bin_path"/launch_url_file"
@@ -2258,7 +2089,7 @@ EOF
 ## install du script scanmyhome
 ##------------------------------------------------------------------------------
 install_scanmyhome() {
-  $ExeAsUser cat> "$my_user_bin_path"/scanmyhome << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/scanmyhome << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2278,7 +2109,7 @@ EOF
 ## install du script rktscan
 ##------------------------------------------------------------------------------
 install_rktscan() {
-  $ExeAsUser cat> "$my_user_bin_path"/rktscan << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/rktscan << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2309,7 +2140,7 @@ EOF
 ## install du script check_domain_creation_date
 ##------------------------------------------------------------------------------
 install_check_domain_creation_date() {
-  $ExeAsUser cat> "$my_user_bin_path"/check_domain_creation_date << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/check_domain_creation_date << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2356,11 +2187,10 @@ EOF
 ## install du script appairmebt
 ##------------------------------------------------------------------------------
 install_appairmebt() {
-  $ExeAsUser cat> "$my_user_bin_path"/appairmebt << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/appairmebt << 'EOF'
 #!/bin/bash
 # __my_script__
 
-gdbus call --session --dest org.gnome.SettingsDaemon.Rfkill --object-path /org/gnome/SettingsDaemon/Rfkill --method org.freedesktop.DBus.Properties.Set "org.gnome.SettingsDaemon.Rfkill" "BluetoothAirplaneMode" "<false>" >/dev/null
 bluetoothctl select AA:AA:AA:AA:AA:AA >/dev/null
 bluetoothctl power on >/dev/null
 bluetoothctl trust BB:BB:BB:BB:BB:BB >/dev/null
@@ -2431,11 +2261,11 @@ EOF
 ## install du script desactivebt
 ##------------------------------------------------------------------------------
 install_desactivebt() {
-  $ExeAsUser cat> "$my_user_bin_path"/desactivebt << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/desactivebt << 'EOF'
 #!/bin/bash
 # __my_script__
 
-gdbus call --session --dest org.gnome.SettingsDaemon.Rfkill --object-path /org/gnome/SettingsDaemon/Rfkill --method org.freedesktop.DBus.Properties.Set "org.gnome.SettingsDaemon.Rfkill" "BluetoothAirplaneMode" "<true>" >/dev/null
+bluetoothctl power off
 EOF
   displayandexec "Installation du script desactivebt                  " "\
   chmod +x "$my_user_bin_path"/desactivebt"
@@ -2481,7 +2311,7 @@ EOF
 ## install du script waitforssh
 ##------------------------------------------------------------------------------
 install_waitforssh() {
-  $ExeAsUser cat> "$my_user_bin_path"/waitforssh << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/waitforssh << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2501,7 +2331,7 @@ EOF
 ## install du script update_my_zshrc
 ##------------------------------------------------------------------------------
 install_update_my_zshrc() {
-  $ExeAsUser cat> "$my_user_bin_path"/update_my_zshrc << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/update_my_zshrc << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2524,7 +2354,7 @@ EOF
 ## install du script update_my_bashrc
 ##------------------------------------------------------------------------------
 install_update_my_bashrc() {
-  $ExeAsUser cat> "$my_user_bin_path"/update_my_bashrc << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/update_my_bashrc << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2558,7 +2388,7 @@ install_fix_zip_file_with_filename_too_long() {
 ## install du script cks_copy
 ##------------------------------------------------------------------------------
 install_cks_copy() {
-  $ExeAsUser cat> "$my_user_bin_path"/cks_copy << 'EOF'
+  exec_as_user cat> "$my_user_bin_path"/cks_copy << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -2613,7 +2443,6 @@ install_nix_check_updates() {
 
 install_all_perso_script() {
   install_sysupdate
-  install_check_backport_update
   install_wsudo
   install_launch_url_file
   install_scanmyhome
@@ -2838,7 +2667,7 @@ configure_wireshark
 configure_etcher() {
   displayandexec "Configuration de etcher                             " "\
   reset_dir_as_user "/home/"$local_user"/.config/balena-etcher-electron/""
-  $ExeAsUser cat> /home/"$local_user"/.config/balena-etcher-electron/config.json << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.config/balena-etcher-electron/config.json << 'EOF'
 {
   "errorReporting": false,
   "updatesEnabled": false,
@@ -2857,12 +2686,12 @@ configure_etcher
 # create_template_for_new_file() {
 #   is_dir_present "/home/"$local_user"/Modèles" && template_dir="/home/"$local_user"/Modèles"
 #   is_dir_present "/home/"$local_user"/Templates" && template_dir="/home/"$local_user"/Templates"
-#   $ExeAsUser touch ""$template_dir"/Fichier Texte.txt" && \
-#   $ExeAsUser touch ""$template_dir"/Document ODT.txt" && \
-#   $ExeAsUser unoconv -f odt ""$template_dir"/Document ODT.txt" && \
+#   exec_as_user touch ""$template_dir"/Fichier Texte.txt" && \
+#   exec_as_user touch ""$template_dir"/Document ODT.txt" && \
+#   exec_as_user unoconv -f odt ""$template_dir"/Document ODT.txt" && \
 #   rm -f ""$template_dir"/Document ODT.txt" && \
-#   $ExeAsUser touch ""$template_dir"/Document ODS.txt" && \
-#   $ExeAsUser unoconv -f ods ""$template_dir"/Document ODS.txt" && \
+#   exec_as_user touch ""$template_dir"/Document ODS.txt" && \
+#   exec_as_user unoconv -f ods ""$template_dir"/Document ODS.txt" && \
 #   rm -f ""$template_dir"/Document ODS.txt"
 # # ref : https://ask.libreoffice.org/en/question/153444/how-to-create-empty-libreoffice-file-in-a-current-directory-on-the-command-line/
 # # Pour voir tous les formats supportés par unoconv : unoconv --show
@@ -2890,14 +2719,14 @@ configure_etcher
 tmp_test_configure_libreoffice_template() {
   is_dir_present "/home/"$local_user"/Modèles" && template_dir="/home/"$local_user"/Modèles"
   is_dir_present "/home/"$local_user"/Templates" && template_dir="/home/"$local_user"/Templates"
-  $ExeAsUser touch ""$template_dir"/Fichier Texte.txt"
+  exec_as_user touch ""$template_dir"/Fichier Texte.txt"
 
-  # $ExeAsUser touch ""$template_dir"/Document ODT.txt" && \
-  # $ExeAsUser "$(realpath $(command -v libreoffice))".bin --nologo --nofirststartwizard --invisible --norestore --headless --convert-to odt ""$template_dir"/Document ODT.txt" --outdir "$template_dir" && \
+  # exec_as_user touch ""$template_dir"/Document ODT.txt" && \
+  # exec_as_user "$(realpath $(command -v libreoffice))".bin --nologo --nofirststartwizard --invisible --norestore --headless --convert-to odt ""$template_dir"/Document ODT.txt" --outdir "$template_dir" && \
   # rm -f ""$template_dir"/Document ODT.txt"
 
   # initialise /home/"$local_user"/.config/libreoffice/
-  $ExeAsUser timeout \
+  exec_as_user timeout \
   --signal=TERM \
   --kill-after=25s 20s \
   "$(realpath $(command -v libreoffice))".bin \
@@ -2907,8 +2736,8 @@ tmp_test_configure_libreoffice_template() {
   --norestore \
   --headless
 
-  $ExeAsUser touch ""$template_dir"/Document ODS.txt" && \
-  $ExeAsUser timeout \
+  exec_as_user touch ""$template_dir"/Document ODS.txt" && \
+  exec_as_user timeout \
   --signal=TERM \
   --kill-after=25s 20s \
   "$(realpath $(command -v libreoffice))".bin \
@@ -2922,8 +2751,8 @@ tmp_test_configure_libreoffice_template() {
   --outdir "$template_dir" && \
   rm -f ""$template_dir"/Document ODS.txt"
 
-  $ExeAsUser touch ""$template_dir"/Document ODT.txt" && \
-  $ExeAsUser timeout \
+  exec_as_user touch ""$template_dir"/Document ODT.txt" && \
+  exec_as_user timeout \
   --signal=TERM \
   --kill-after=25s 20s \
   "$(realpath $(command -v libreoffice))".bin \
@@ -2957,10 +2786,10 @@ configure_libreoffice() {
   # Exec=env GTK_THEME=Adwaita:light libreoffice --writer
 
   # disable java settings in LibreOffice
-  # $ExeAsUser sed -i 's%<enabled xsi:nil="false">true</enabled>%<enabled xsi:nil="false">false</enabled>%g' /home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
+  # exec_as_user sed -i 's%<enabled xsi:nil="false">true</enabled>%<enabled xsi:nil="false">false</enabled>%g' /home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
   # il faut potentiellement le mettre comme ça :
   is_file_present "/home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml" && \
-  $ExeAsUser sed -i 's%<enabled xsi:nil=".*>$%<enabled xsi:nil="false">false</enabled>%g' /home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
+  exec_as_user sed -i 's%<enabled xsi:nil=".*>$%<enabled xsi:nil="false">false</enabled>%g' /home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
 
   # ref : https://ask.libreoffice.org/en/question/167622/how-to-disable-java-in-configuration-files/
   # Pour aider à chercher les fichiers concernés par la modification de la configuration
@@ -2975,7 +2804,7 @@ configure_libreoffice() {
   # cette configuration n'existe pas dans le fichier après une install, il faut donc trouver le moyen de l'ajouter en insérant la ligne
   # Pour changer la valeur du niveau de sécurité des macros de Elevé à Très Elevé
   is_file_present "/home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu" && \
-  $ExeAsUser sed -i 's%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>2</value></prop></item>%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>%g' /home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu
+  exec_as_user sed -i 's%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>2</value></prop></item>%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>%g' /home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu
   # rajouter || créer le contenu du fichier avec un cat EOF
 
   # Pour faire en sorte que l'autosave se fasse toute les 1 minute (à la place des 10 minutes par défaut)
@@ -3007,8 +2836,8 @@ configure_nano
 configure_bat() {
   displayandexec "Configuration de bat                                " "\
   is_file_present_and_rmfile "/home/"$local_user"/.config/bat/config" && \
-  $ExeAsUser bat --generate-config-file"
-  $ExeAsUser cat>> /home/"$local_user"/.config/bat/config << 'EOF'
+  exec_as_user bat --generate-config-file"
+  exec_as_user cat>> /home/"$local_user"/.config/bat/config << 'EOF'
 
 --paging=never
 --style=header-filename
@@ -3036,7 +2865,7 @@ configure_bat_root_user
 configure_marktext() {
   execandlog "is_dir_present_or_mkdir_as_user /home/$local_user/.config/marktext/"
   execandlog "is_file_present_and_rmfile /home/$local_user/.config/marktext/preferences.json && \
-  $ExeAsUser cp $script_path/dot_files/marktext/preferences.json /home/$local_user/.config/marktext/preferences.json"
+  exec_as_user cp $script_path/dot_files/marktext/preferences.json /home/$local_user/.config/marktext/preferences.json"
 }
 configure_marktext
 ################################################################################
@@ -3071,7 +2900,7 @@ configure_firefox
 configure_opensnitch() {
   execandlog "is_dir_present_or_mkdir_as_user /home/$local_user/.config/opensnitch/"
   execandlog "is_file_present_and_rmfile /home/$local_user/.config/opensnitch/settings.conf && \
-  $ExeAsUser cp $script_path/dot_files/opensnitch/settings.conf /home/$local_user/.config/opensnitch/settings.conf"
+  exec_as_user cp $script_path/dot_files/opensnitch/settings.conf /home/$local_user/.config/opensnitch/settings.conf"
 #   execandlog "reset_dir "/opt/opensnitch/allow_list/vscode/domains/""
 #   cat> /opt/opensnitch/allow_list/vscode/domains/vscode.domains << 'EOF'
 # # ref : [Setup Visual Studio Code's Network Connection](https://code.visualstudio.com/docs/setup/network)
@@ -3149,20 +2978,20 @@ configure_opensnitch
 ##------------------------------------------------------------------------------
 configure_vscode() {
   execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/.config/Code/User/""
-  execandlog "$ExeAsUser code --force --install-extension akamud.vscode-theme-onedark"
-  execandlog "$ExeAsUser code --force --install-extension redhat.vscode-yaml"
-  execandlog "$ExeAsUser code --force --install-extension Y-Ysss.cisco-config-highlight"
-  execandlog "$ExeAsUser code --force --install-extension pustelto.bracketeer"
-  execandlog "$ExeAsUser code --force --install-extension mohsen1.prettify-json"
-  execandlog "$ExeAsUser code --force --install-extension mrmlnc.vscode-apache"
-  execandlog "$ExeAsUser code --force --install-extension vscode-nginx"
-  execandlog "$ExeAsUser code --force --install-extension speedproxies.squid-syntax"
-  execandlog "$ExeAsUser code --force --install-extension wholroyd.jinja"
-  execandlog "$ExeAsUser code --force --install-extension marduc812.nmap-peek"
-  execandlog "$ExeAsUser code --force --install-extension william-voyek.vscode-nginx"
-  execandlog "$ExeAsUser code --force --install-extension yzhang.markdown-all-in-one"
-  execandlog "$ExeAsUser code --force --install-extension dgenzer.suricata-highlight-vscode"
-  $ExeAsUser tee /home/"$local_user"/.config/Code/User/settings.json << 'EOF' >/dev/null
+  execandlog "exec_as_user code --force --install-extension akamud.vscode-theme-onedark"
+  execandlog "exec_as_user code --force --install-extension redhat.vscode-yaml"
+  execandlog "exec_as_user code --force --install-extension Y-Ysss.cisco-config-highlight"
+  execandlog "exec_as_user code --force --install-extension pustelto.bracketeer"
+  execandlog "exec_as_user code --force --install-extension mohsen1.prettify-json"
+  execandlog "exec_as_user code --force --install-extension mrmlnc.vscode-apache"
+  execandlog "exec_as_user code --force --install-extension vscode-nginx"
+  execandlog "exec_as_user code --force --install-extension speedproxies.squid-syntax"
+  execandlog "exec_as_user code --force --install-extension wholroyd.jinja"
+  execandlog "exec_as_user code --force --install-extension marduc812.nmap-peek"
+  execandlog "exec_as_user code --force --install-extension william-voyek.vscode-nginx"
+  execandlog "exec_as_user code --force --install-extension yzhang.markdown-all-in-one"
+  execandlog "exec_as_user code --force --install-extension dgenzer.suricata-highlight-vscode"
+  exec_as_user tee /home/"$local_user"/.config/Code/User/settings.json << 'EOF' >/dev/null
 {
     "workbench.colorTheme": "Atom One Dark",
     "update.mode": "none",
@@ -3193,7 +3022,7 @@ EOF
 
 # le répertoire /home/"$local_user"/.config/Code/ se créer uniquement après un premier lancement en graphique
 
-  # execandlog "$ExeAsUser code --force --install-extension ms-vscode.PowerShell"
+  # execandlog "exec_as_user code --force --install-extension ms-vscode.PowerShell"
   # à vérifier si cette extension est vraiment nécessaire, à priori elle permet surtout de gérer l'execution et le debugage des scripts powershell (en gros plus utile sur un windows que sur un linux)
 ################################################################################
 
@@ -3201,9 +3030,9 @@ EOF
 ## configuration de Zed
 ##------------------------------------------------------------------------------
 configure_zed() {
-  execandlog "is_dir_present_or_mkdir_as_user /home/$local_user/.var/app/dev.zed.Zed/config/zed/"
-  execandlog "is_file_present_and_rmfile /home/$local_user/.var/app/dev.zed.Zed/config/zed/settings.json && \
-  $ExeAsUser cp $script_path/dot_files/zed/settings.json /home/$local_user/.var/app/dev.zed.Zed/config/zed/settings.json"
+  execandlog "is_dir_present_or_mkdir_as_user /home/${local_user}/.var/app/dev.zed.Zed/config/zed/"
+  execandlog "is_file_present_and_rmfile /home/${local_user}/.var/app/dev.zed.Zed/config/zed/settings.json && \
+  exec_as_user cp $script_path/dot_files/zed/settings.json /home/${local_user}/.var/app/dev.zed.Zed/config/zed/settings.json"
 }
 configure_zed
 
@@ -3223,12 +3052,37 @@ configure_zed
 ################################################################################
 
 ################################################################################
+## configuration de glow
+##------------------------------------------------------------------------------
+configure_glow() {
+  execandlog "exec_as_user sed -E -i 's/^width: [0-9]+/width: 200/' /home/${local_user}/.config/glow/glow.yml"
+}
+configure_glow
+# par contre, il faut peut-être lancer la commande glow une première fois pour que le fichier de config existe
+################################################################################
+
+################################################################################
+## configuration de gh
+##------------------------------------------------------------------------------
+configure_gh() {
+  exec_as_user cat> /home/${local_user}/.config/gh/hosts.yml << 'EOF'
+github.com:
+  git_protocol: https
+  users:
+    NRGLine4Sec:
+  user: NRGLine4Sec
+EOF
+}
+configure_gh
+################################################################################
+
+################################################################################
 ## configuration de mpv
 ##------------------------------------------------------------------------------
 configure_mpv() {
   displayandexec "Configuration de mpv                                " "\
-  reset_dir_as_user "/home/"$local_user"/.config/mpv/"" && \
-  $ExeAsUser cat> /home/"$local_user"/.config/mpv/input.conf << 'EOF'
+  reset_dir_as_user "/home/${local_user}/.config/mpv/"" && \
+  exec_as_user cat> /home/${local_user}/.config/mpv/input.conf << 'EOF'
 # Add the capacity to rotate the video when pressing r key
 r cycle_values video-rotate 90 180 270 0
 
@@ -3245,7 +3099,7 @@ Alt+down  add video-pan-y -0.01         # move the video up
 # Copy filepath of current playing file
 Ctrl+b show-text "${path} copied to clipboard"; run sh -c "echo -n \"${path}\" | xclip -selection clipboard"
 EOF
-  $ExeAsUser cat> /home/"$local_user"/.config/mpv/mpv.conf << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.config/mpv/mpv.conf << 'EOF'
 # Enable hardware decoding if available
 hwdec=vaapi
 
@@ -3280,7 +3134,7 @@ configure_mpv
 configure_typora() {
   displayandexec "Configuration de typora                             " "\
   reset_dir_as_user "/home/"$local_user"/.config/Typora/"" && \
-  $ExeAsUser cat> /home/"$local_user"/.config/Typora/profile.data << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.config/Typora/profile.data << 'EOF'
 7b22696e697469616c697a655f766572223a22302e392e3738222c226c696e655f656e64696e675f63726c66223a66616c73652c227072654c696e65627265616b4f6e4578706f7274223a747275652c2275756964223a2237346265383439362d343239372d343362382d616633632d336439343463646432376439222c227374726963745f6d6f6465223a747275652c22636f70795f6d61726b646f776e5f62795f64656661756c74223a747275652c226261636b67726f756e64436f6c6f72223a2223333633423430222c227468656d65223a226e696768742e637373222c22736964656261725f746162223a22222c2273656e645f75736167655f696e666f223a66616c73652c22656e61626c654175746f53617665223a747275652c226c617374436c6f736564426f756e6473223a7b2266756c6c73637265656e223a66616c73652c226d6178696d697a6564223a747275657d7d
 EOF
 }
@@ -3294,7 +3148,7 @@ configure_typora
 configure_ghostty() {
   displayandexec "Configuration de ghostty                            " "\
   reset_dir_as_user "/home/"$local_user"/.config/ghostty/"" && \
-  $ExeAsUser cat> /home/"$local_user"/.config/ghostty/config.ghostty << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.config/ghostty/config.ghostty << 'EOF'
 palette = 0=#21252b
 palette = 1=#e06c75
 palette = 2=#98c379
@@ -3382,6 +3236,10 @@ bell-features = false
 keybind = ctrl+shift+q=close_window
 # GNOME uses F11 for fullscreen (Ghostty's default is Ctrl+Enter)
 keybind = f11=toggle_fullscreen
+
+# disable copy_to_clipboard mixed type
+# ref : [copy-on-select = clipboard ONLY copies text as mixed types (html & plain) - would like to control this · ghostty-org/ghostty · Discussion #12971](https://github.com/ghostty-org/ghostty/discussions/12971)
+keybind = ctrl+shift+c=copy_to_clipboard:plain
 EOF
 }
 configure_ghostty
@@ -3396,7 +3254,7 @@ configure_ghostty
 configure_joplin() {
   displayandexec "Configuration de joplin                             " "\
   is_dir_present_or_mkdir_as_user "/home/"$local_user"/.config/Joplin/""
-# $ExeAsUser cat> /home/"$local_user"/.config/Joplin/Preferences << 'EOF'
+# exec_as_user cat> /home/"$local_user"/.config/Joplin/Preferences << 'EOF'
 # {"spellcheck":{"dictionaries":["fr"],"dictionary":""}}
 # EOF
 }
@@ -3409,7 +3267,7 @@ configure_joplin
 configure_handbrake() {
   displayandexec "Configuration de handbrake                          " "\
   reset_dir_as_user "/home/"$local_user"/.config/ghb/" && \
-  { [ -f /home/"$local_user"/.config/ghb/preferences.json ] && $ExeAsUser sed -E -i '/("UseM4v":) (false|true)/{s/true/false/;}' /home/"$local_user"/.config/ghb/preferences.json; } || true"
+  { [ -f /home/"$local_user"/.config/ghb/preferences.json ] && exec_as_user sed -E -i '/("UseM4v":) (false|true)/{s/true/false/;}' /home/"$local_user"/.config/ghb/preferences.json; } || true"
 }
 configure_handbrake
 # permet de décocher la case "Utiliser l'extension de fichier compatible iPod/iTunes (.m4v) pour MP4" (Fichier -> Préférences -> Général)
@@ -3436,7 +3294,7 @@ configure_geeqie() {
   # Le fichier n'existe qu'après un premier lancement de l'application
   is_file_present "$rc" || return 0
 
-  $ExeAsUser sed -i -E \
+  exec_as_user sed -i -E \
     -e 's/(image\.alpha_color_[12] = )"#[0-9A-Fa-f]+"/\1"#FFFFFFFFFFFF"/' \
     -e 's/(<file_type key = "(pdf|zip)" enabled = )"true"/\1"false"/' \
     -e 's/(image\.zoom_to_fit_allow_expand = )"false"/\1"true"/' \
@@ -3456,7 +3314,7 @@ execandlog "reset_dir_as_user "/home/"$local_user"/.config/autostart/""
 ## configuration des applis qui doivent se lancer au démarage
 ##------------------------------------------------------------------------------
 #signal
-# $ExeAsUser cat> /home/"$local_user"/.config/autostart/signal.desktop << 'EOF'
+# exec_as_user cat> /home/"$local_user"/.config/autostart/signal.desktop << 'EOF'
 # [Desktop Entry]
 # Name=Signal
 # Comment=Private messaging from your desktop
@@ -3471,18 +3329,17 @@ ln -s /usr/share/applications/signal-desktop.desktop /home/"$local_user"/.config
 # on n'active pas le démarage automatique de Signal pour être sur qu'il n'y a pas de risques de créer des problèmes pour le re-import des données depuis l'ancienne install debian
 
 #terminal
-$ExeAsUser cat> /home/"$local_user"/.config/autostart/terminal.desktop << 'EOF'
+exec_as_user cat> /home/"$local_user"/.config/autostart/terminal.desktop << 'EOF'
 [Desktop Entry]
-Name=Terminal
-Comment=lancement du terminal au démarage
-Exec=gnome-terminal --maximize
+Name=Ghostty
+Comment=lancement du terminal Ghostty au démarage
+Exec=ghostty --gtk-single-instance=true
 Type=Application
 Terminal=false
-Hidden=false
 EOF
 
 #keepassxc
-# $ExeAsUser cat> /home/"$local_user"/.config/autostart/keepassxc.desktop << EOF
+# exec_as_user cat> /home/"$local_user"/.config/autostart/keepassxc.desktop << EOF
 # [Desktop Entry]
 # Name=KeePassXC
 # Comment=Password Manager
@@ -3495,7 +3352,7 @@ ln -s /usr/share/applications/keepassxc.desktop /home/"$local_user"/.config/auto
 
 
 #joplin
-# $ExeAsUser cat> /home/"$local_user"/.config/autostart/joplin.desktop << EOF
+# exec_as_user cat> /home/"$local_user"/.config/autostart/joplin.desktop << EOF
 # [Desktop Entry]
 # Name=Joplin
 # Comment=Markdown Editor
@@ -3504,7 +3361,7 @@ ln -s /usr/share/applications/keepassxc.desktop /home/"$local_user"/.config/auto
 # Terminal=false
 # Hidden=false
 # EOF
-ln -s /usr/share/applications/joplin.desktop /home/"$local_user"/.config/autostart/joplin.desktop
+ln -s /usr/share/applications/joplin.desktop /home/${local_user}/.config/autostart/joplin.desktop
 
 # on pourra surement supprimer la configuration manuel des .desktop pour joplin, signal et keepassxc en les remplaçant par des liens symboliques pointant vers les .desktop correspondant dans /usr/share/applications
 ################################################################################
@@ -3515,9 +3372,42 @@ ln -s /usr/share/applications/joplin.desktop /home/"$local_user"/.config/autosta
 configure_keepassxc() {
   displayandexec "Configuration de KeePassXC                          " "\
   reset_dir_as_user /home/$local_user/.config/keepassxc/"
-  execandlog "$ExeAsUser cp $script_path/dot_files/keepassxc/keepassxc.ini /home/$local_user/.config/keepassxc/keepassxc.ini"
+  execandlog "exec_as_user cp $script_path/dot_files/keepassxc/keepassxc.ini /home/${local_user}/.config/keepassxc/keepassxc.ini"
 }
 configure_keepassxc
+################################################################################
+
+################################################################################
+## configuration de Signal
+##------------------------------------------------------------------------------
+configure_signal() {
+  execandlog "exec_as_user cp /usr/share/applications/signal-desktop.desktop /home/${local_user}/.local/share/applications/ && \
+   exec_as_user  sed -i 's/^Exec=.*/Exec=\/opt\/Signal\/signal-desktop --password-store=gnome-libsecret %U/' /home/${local_user}/.local/share/applications/signal-desktop.desktop && \
+   exec_as_user update-desktop-database"
+}
+configure_signal
+# nécessaire après le passage à Niri/Noctalia
+# ref : [[Bug]: Niri AppImage cannot save remote environment credentials · Issue #2539 · pingdotgg/t3code](https://github.com/pingdotgg/t3code/issues/2539)
+################################################################################
+
+################################################################################
+## configuration de Brave
+##------------------------------------------------------------------------------
+## make brave-browser-incognito.desktop
+configure_brave_incognito_desktop
+  execandlog "cp /usr/share/applications/brave-browser.desktop /usr/share/applications/brave-browser-incognito.desktop && \
+  sed -i \
+  -e '/^\[Desktop Action /,$d' \
+  -e 's/^Actions=.*/Actions=new-private-window;/' \
+  -e '0,/^Name=Brave Web Browser/s//Name=Brave Incognito Web Browser/' \
+  -e '0,/^Exec=.*/s//Exec=\/usr\/bin\/brave-browser-stable --incognito %U/' /usr/share/applications/brave-browser-incognito.desktop && \
+  update-desktop-database"
+
+# Pour le mettre en navigateur par défaut ensuite :
+  execandlog "exec_as_user xdg-settings get default-web-browser && \
+  exec_as_user xdg-settings set default-web-browser brave-browser-incognito.desktop && \
+  exec_as_user xdg-settings get default-web-browser"
+configure_brave_incognito_desktop
 ################################################################################
 
 ################################################################################
@@ -3573,7 +3463,7 @@ configure_audacity
 ## configuration des MIME types
 ##------------------------------------------------------------------------------
 configure_mime_types() {
-  $ExeAsUser cat> /home/"$local_user"/.config/mimeapps.list << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.config/mimeapps.list << 'EOF'
 [Added Associations]
 application/vnd.jgraph.mxfile=com.jgraph.drawio.desktop;
 application/x-php=dev.zed.Zed.desktop;
@@ -3625,7 +3515,7 @@ configure_mime_types
 
 configure_mime_types_association_drawio() {
   execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/.local/share/mime/packages/"" && \
-  $ExeAsUser cat> /home/"$local_user"/.local/share/mime/packages/drawio.xml << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.local/share/mime/packages/drawio.xml << 'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/vnd.jgraph.mxfile">
@@ -3643,14 +3533,14 @@ configure_mime_types_association_drawio() {
   </mime-type>
 </mime-info>
 EOF
-  execandlog "$ExeAsUser update-mime-database /home/"$local_user"/.local/share/mime"
+  execandlog "exec_as_user update-mime-database /home/"$local_user"/.local/share/mime"
 }
 configure_mime_types_association_drawio
 # ref : [Give *.drawio files MIME type to make application association work](https://gist.github.com/giner/0eb272c11085036c4438413f6de0e454)
 
 configure_mime_types_association_dot_ts_file() {
   execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/.local/share/mime/packages/"" && \
-  $ExeAsUser cat> /home/"$local_user"/.local/share/mime/packages/ts.xml << 'EOF'
+  exec_as_user cat> /home/"$local_user"/.local/share/mime/packages/ts.xml << 'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <!-- map .ts to video/mp2t (MIME standard) -->
@@ -3660,7 +3550,7 @@ configure_mime_types_association_dot_ts_file() {
   </mime-type>
 </mime-info>
 EOF
-  execandlog "$ExeAsUser update-mime-database /home/"$local_user"/.local/share/mime"
+  execandlog "exec_as_user update-mime-database /home/"$local_user"/.local/share/mime"
 }
 configure_mime_types_association_dot_ts_file
 ################################################################################
@@ -3686,7 +3576,7 @@ fi
 
 # ajout du script nautilus "Open With MPV"
 install_nautilus_script() {
-  $ExeAsUser cat> "/home/$local_user/.local/share/nautilus/scripts/Open With MPV" << 'EOF'
+  exec_as_user cat> "/home/$local_user/.local/share/nautilus/scripts/Open With MPV" << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -3704,7 +3594,7 @@ for path in $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS; do
   fi
 done
 EOF
-  displayandexec "Installation du script nautilus Open With MPV       " "$ExeAsUser chmod +x "/home/"$local_user"/.local/share/nautilus/scripts/Open With MPV""
+  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x "/home/"$local_user"/.local/share/nautilus/scripts/Open With MPV""
 }
 install_nautilus_script
 ################################################################################
@@ -3713,7 +3603,7 @@ install_nautilus_script
 ## configuration de dolphin
 ##------------------------------------------------------------------------------
 dolphin_service_menu_mpv_open() {
-  $ExeAsUser cat> "$my_user_bin_path/mpv-open.sh" << 'EOF'
+  exec_as_user cat> "$my_user_bin_path/mpv-open.sh" << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -3727,7 +3617,7 @@ for path in "$@"; do
 done
 EOF
   execandlog "chmod +x $my_user_bin_path/mpv-open.sh"
-  $ExeAsUser cat> "/home/$local_user/.var/app/org.kde.dolphin/data/kio/servicemenus/mpv-open.desktop" << EOF
+  exec_as_user cat> "/home/$local_user/.var/app/org.kde.dolphin/data/kio/servicemenus/mpv-open.desktop" << EOF
 [Desktop Entry]
 Type=Service
 MimeType=inode/directory;video/*;audio/*;
@@ -3743,7 +3633,7 @@ EOF
 }
 
 dolphin_service_menu_videos_1h() {
-  $ExeAsUser cat> "$my_user_bin_path/videos-1h.sh" << 'EOF'
+  exec_as_user cat> "$my_user_bin_path/videos-1h.sh" << 'EOF'
 #!/usr/bin/env bash
 # __my_script__
 
@@ -3816,7 +3706,7 @@ xdg-open "$tmpdir"
 kdialog --title "$TITLE" --passivepopup "$added vidéo(s) d'au moins 1 h trouvée(s)." 5
 EOF
   execandlog "chmod +x $my_user_bin_path/videos-1h.sh"
-  $ExeAsUser cat> "/home/$local_user/.var/app/org.kde.dolphin/data/kio/servicemenus/videos-1h.desktop" << EOF
+  exec_as_user cat> "/home/${local_user}/.var/app/org.kde.dolphin/data/kio/servicemenus/videos-1h.desktop" << EOF
 [Desktop Entry]
 Type=Service
 MimeType=inode/directory;
@@ -3828,11 +3718,11 @@ Name=Afficher les vidéos de plus d'1 h
 Icon=video-x-generic
 Exec=flatpak-spawn --host $my_user_bin_path/videos-1h.sh %F
 EOF
-  execandlog "chmod +x /home/$local_user/.var/app/org.kde.dolphin/data/kio/servicemenus/videos-1h.desktop"
+  execandlog "chmod +x /home/${local_user}/.var/app/org.kde.dolphin/data/kio/servicemenus/videos-1h.desktop"
 }
 
 install_dolphin_service_menus() {
-  is_dir_present_or_mkdir_as_user "/home/$local_user/.var/app/org.kde.dolphin/data/kio/servicemenus/"
+  is_dir_present_or_mkdir_as_user "/home/${local_user}/.var/app/org.kde.dolphin/data/kio/servicemenus/"
   dolphin_service_menu_mpv_open
   dolphin_service_menu_videos_1h
 }
@@ -3843,63 +3733,63 @@ install_dolphin_service_menus
 ## configuration de l'audio
 ##------------------------------------------------------------------------------
 configure_audio() {
-  pulse_env="PULSE_RUNTIME_PATH="/run/user/"$local_user_UID"/pulse" XDG_RUNTIME_DIR="/run/user/"$local_user_UID"/""
-  displayandexec "Désactivation du microphone                         " "$ExeAsUser "$pulse_env" amixer set Capture nocap"
-  displayandexec "Réglage du volume audio à 10%                       " "$ExeAsUser "$pulse_env" amixer set Master 10%"
+  pulse_env="PULSE_RUNTIME_PATH="/run/user/${local_user_uid}/pulse" XDG_RUNTIME_DIR="/run/user/${local_user_uid}/""
+  displayandexec "Désactivation du microphone                         " "exec_as_user ${pulse_env} amixer set Capture nocap"
+  displayandexec "Réglage du volume audio à 10%                       " "exec_as_user ${pulse_env} amixer set Master 10%"
 }
 configure_audio
 
 # commandes utiles pour débugger :
-# $ExeAsUser apaly -l
-# $ExeAsUser apaly -L
-# $ExeAsUser amixer -c 0 controls
-# $ExeAsUser alsamixer -c 0
+# exec_as_user apaly -l
+# exec_as_user apaly -L
+# exec_as_user amixer -c 0 controls
+# exec_as_user alsamixer -c 0
 
 # pacmd list-sinks
 # pacmd list-sinks | sed -n "/^.*name:/s/.*<\(.*\)>.*/\1/p"
 # la commande ci-dessous (qui fonctionne très bien sans le sudo) ne fonctionne pas lorsqu'elle est faite dans un sudo et nous renvois l'ereur suivante :
 # No PulseAudio daemon running, or not running as session daemon.
-# $ExeAsUser pacmd list-sinks
+# exec_as_user pacmd list-sinks
 # alors que cette même commande fonctionne lorsqu'elle est appelé par su (su "$local_user" -c "pacmd list-sinks")
 # pactl info -vvv
 # la commande ci-dessous (qui fonctionne très bien sans le sudo) ne fonctionne pas lorsqu'elle est faite dans un sudo et nous renvois l'ereur suivante :
 # cette commande fonctionne sur une buster
 # pa_context_connect() failed: Connection refused
 # Connection failure: Connection refused
-# $ExeAsUser pactl info -vvv
+# exec_as_user pactl info -vvv
 
 # sans sudo :
 # pulseaudio --check -v
 # I: [pulseaudio] main.c: Daemon running as PID 14118
 
 # avec sudo :
-# $ExeAsUser pulseaudio --check -v
+# exec_as_user pulseaudio --check -v
 # I: [pulseaudio] main.c: Daemon not running
 
 # Si on fait
-# $ExeAsUser pulseaudio --start -D
-# $ExeAsUser pulseaudio --check -v
+# exec_as_user pulseaudio --start -D
+# exec_as_user pulseaudio --check -v
 # I: [pulseaudio] main.c: Daemon running as PID 16983
-# $ExeAsUser amixer set Master 10%
-# $ExeAsUser pacmd list-sinks | grep '^[[:blank:]]volume:'
+# exec_as_user amixer set Master 10%
+# exec_as_user pacmd list-sinks | grep '^[[:blank:]]volume:'
 # volume: front-left: 39322 /  60% / -13.31 dB,   front-right: 39322 /  60% / -13.31 dB
 # pacmd list-sinks | grep '^[[:blank:]]volume:'
 # volume: front-left: 6554 /  10% / -60.00 dB,   front-right: 6554 /  10% / -60.00 dB
 
 # et la, la commande fonctionne correctement, mais la modification ne s'applique pas au pulseaudio démaré par le système, mais s'applique au uniquement au pulseaudio démaré dans le sudo
 
-# $ExeAsUser pulseaudio -k && pulseaudio -vvvv
+# exec_as_user pulseaudio -k && pulseaudio -vvvv
 
 # sudo fuser -v /dev/snd/*
 
 # systemctl --user status pulseaudio
 
-# cette dommande la a fonctionné dans le sudo : $ExeAsUser rm -rf /home/"$local_user"/.config/pulse/* &&  amixer set Master 20%
+# cette dommande la a fonctionné dans le sudo : exec_as_user rm -rf /home/"$local_user"/.config/pulse/* &&  amixer set Master 20%
 
 # regarder aussi cette solution la : https://bbs.archlinux.org/viewtopic.php?id=155649
 
 # la solution a été d'ajouter les variables d'environnement nécessaires à pulseaudio avec la commande suivante :
-# pulse_env="PULSE_RUNTIME_PATH="/run/user/"$local_user_UID"/pulse" XDG_RUNTIME_DIR="/run/user/"$local_user_UID"/""
+# pulse_env="PULSE_RUNTIME_PATH="/run/user/"$local_user_uid"/pulse" XDG_RUNTIME_DIR="/run/user/"$local_user_uid"/""
 # ref : [Managin a user-local pulseaudio daemon with runit in voidlinux](https://gist.github.com/yyny/c60b02dd629fc6ed9856c66595688f15#file-pulse-common-sh-L10)
 ################################################################################
 
@@ -3961,7 +3851,7 @@ configure_bashrc_user() {
   execandlog "is_file_present_and_rmfile "/home/"$local_user"/.bashrc" && \
   cp "$script_path"/dot_files/.bashrc /home/"$local_user"/.bashrc && \
   chown "$local_user":"$local_user" /home/"$local_user"/.bashrc"
-  $ExeAsUser envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.bashrc >> /home/"$local_user"/.bashrc
+  exec_as_user envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.bashrc >> /home/"$local_user"/.bashrc
 }
 
 configure_bashrc_root() {
@@ -3975,7 +3865,7 @@ configure_zshrc_user() {
   execandlog "is_file_present_and_rmfile "/home/"$local_user"/.zshrc" && \
   cp "$script_path"/dot_files/.zshrc /home/"$local_user"/.zshrc && \
   chown "$local_user":"$local_user" /home/"$local_user"/.zshrc"
-  $ExeAsUser envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.zshrc >> /home/"$local_user"/.zshrc
+  exec_as_user envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.zshrc >> /home/"$local_user"/.zshrc
 }
 
 configure_zshrc_root() {
@@ -4019,7 +3909,7 @@ fi
 configure_default_shell() {
   displayandexec "Configuration de zsh en tant que shell par défaut   " "\
   sed -i 's/auth       required   pam_shells.so/auth       sufficient   pam_shells.so/' /etc/pam.d/chsh && \
-  $ExeAsUser chsh --shell "$(command -v zsh)" && \
+  exec_as_user chsh --shell "$(command -v zsh)" && \
   chsh --shell "$(command -v zsh)" && \
   sed -i 's/auth       sufficient   pam_shells.so/auth       required   pam_shells.so/' /etc/pam.d/chsh"
 }
@@ -4074,12 +3964,10 @@ backup_LUKS_header
 ## désactivation du bluetooth
 ##------------------------------------------------------------------------------
 disable_bluetooth() {
-  hte_gdbus_call_disable_bluetooth="'<true>'"
   displayandexec "Désactivation du bluetooth                          " "\
-  $ExeAsUser DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_UID"/bus" gdbus call --session --dest org.gnome.SettingsDaemon.Rfkill --object-path /org/gnome/SettingsDaemon/Rfkill --method org.freedesktop.DBus.Properties.Set "org.gnome.SettingsDaemon.Rfkill" "BluetoothAirplaneMode" "$hte_gdbus_call_disable_bluetooth" >/dev/null"
+  exec_as_user bluetoothctl power off"
 }
 disable_bluetooth
-# Pour vérifier les valeures actuellements positionnées : gdbus call --session --dest org.gnome.SettingsDaemon.Rfkill --object-path /org/gnome/SettingsDaemon/Rfkill --method org.freedesktop.DBus.Properties.GetAll org.gnome.SettingsDaemon.Rfkill | tr -s ',' '\n'
 ################################################################################
 
 ################################################################################
@@ -4148,23 +4036,22 @@ configure_firewall_ufw() {
 
 configure_firewall_firewalld() {
   displayandexec "Configuration du firewall (firewalld)               " "\
-  firewall-cmd --state &>/dev/null && \
-  firewall-cmd --permanent --complete-reload && \
+  systemctl enable --now firewalld && \
+  firewall-cmd --permanent --info-zone=custom &>/dev/null || \
   firewall-cmd --permanent --new-zone=custom && \
+  firewall-cmd --reload && \
   firewall-cmd --set-default-zone=custom && \
   firewall-cmd --permanent --zone=custom --set-target=DROP && \
-  firewall-cmd --permanent --zone=custom --add-port="$SSH_Port"/tcp && \
-  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family='ipv4' port port="$SSH_Port" protocol='tcp' limit value='10/m' accept" && \
-  firewall-cmd --set-log-denied=all
-  firewall-cmd --reload && \
-  systemctl enable --now firewalld"
+  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family='ipv4' port port='${SSH_Port}' protocol='tcp' limit value='10/m' accept" && \
+  firewall-cmd --set-log-denied=all && \
+  firewall-cmd --reload"
 }
 configure_firewall_firewalld
 ################################################################################
 
 #réapplication de la cond par défaut pour la mise en veille automatique
-# $ExeAsUser $DCONF_write /org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type "'suspend'"
-# $ExeAsUser $DCONF_write /org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type "'suspend'"
+# exec_as_user $DCONF_write /org/gnome/settings-daemon/plugins/power/sleep-inactive-battery-type "'suspend'"
+# exec_as_user $DCONF_write /org/gnome/settings-daemon/plugins/power/sleep-inactive-ac-type "'suspend'"
 
 # remise au propre du fichier de configuration DNS
 execandlog "rm -f /etc/resolv.conf && mv /etc/resolv.conf.old /etc/resolv.conf"

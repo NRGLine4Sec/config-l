@@ -1,5 +1,6 @@
 # configuration de l'environnement de bureau Gnome
 
+gnome_shell_extension_path="/home/$local_user/.local/share/gnome-shell/extensions"
 
 ################################################################################
 ## désactivation de la mise en veille automatique pendant l'installation
@@ -137,7 +138,7 @@ install_GSE() {
   }
 
   check_for_enable_GSE() {
-    # if [ -z "$script_is_launch_with_gnome_terminal" ]; then
+    # if [ -z "$script_is_launched_in_graphical_terminal" ]; then
       # enable_GSE
     # else
       is_dir_present_or_mkdir_as_user "/home/"$local_user"/.tmp/"

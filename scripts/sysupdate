@@ -1,13 +1,6 @@
 #!/bin/bash
 # __my_script__
 
-# a priori on ne peut pas executer de fonction (tel que CheckUpdate) dans l'appel de fonction displayandexec
-# displayandexec "test d'execution de la fonction CheckUpdate      " "CheckUpdate" ne fonctionne pas
-
-# essayer avec export -f CheckUpdate
-# ref : [ubuntu - Bash function gives "command not found" when used within a bash script? - Super User](https://superuser.com/questions/1493404/bash-function-gives-command-not-found-when-used-within-a-bash-script)
-# bon ça fonctionne mais il faudrait faire l'export de toute les fonctions, et on n'aurait pas les retours des commandes mais simplement le retour des echos
-
 # pour executer les fonctions dans la fonction displayandexec :
 # il faut les mettre sous la forme :
 install_opensnitch() {
@@ -36,7 +29,6 @@ CURL='curl --silent --location --show-error'
 local_user="$(awk -F':' '/:1000:/{print $1}' /etc/passwd)"
 my_bin_path='/usr/local/bin'
 export my_user_bin_path="/home/"$local_user"/.local/bin"
-export ExeAsUser="sudo -u "$local_user""
 program_name="$0"
 program_options="$@"
 now="$(date +"%d-%m-%Y-%H-%M")"
@@ -44,6 +36,12 @@ log_dir_path='/var/log/sysupdate'
 
 # make debian non-interactive
 export DEBIAN_FRONTEND='noninteractive'
+
+exec_as_user() {
+  local -a vars
+  mapfile -t vars < <(compgen -v | grep '[a-z]')
+  sudo -u "$local_user" bash -c "$(declare -f); $(declare -p "${vars[@]}"); \"\$@\"" exec_as_user "$@"
+}
 
 print_usage_guide() {
   cat << EOF
@@ -98,8 +96,8 @@ fi
 UpdateSystem() {
   displayandexec "Mise à jour des paquets debian                      " "$AG update && $AG upgrade -y"
   # displayandexec "Mise à jour de la base de donnée de rkhunter        " "rkhunter --versioncheck && rkhunter --update && rkhunter --propupd"
-  displayandexec "Mise à jour de pip3                                 " "$ExeAsUser pip3 install --upgrade pip"
-  # displayandexec "Mise à jour des paquets de pip                      " "pip3 list --outdated | awk 'NR>2 {print $1}' | xargs -n1 $ExeAsUser pip install --upgrade"
+  displayandexec "Mise à jour de pip3                                 " "exec_as_user pip3 install --upgrade pip"
+  # displayandexec "Mise à jour des paquets de pip                      " "pip3 list --outdated | awk 'NR>2 {print $1}' | xargs -n1 exec_as_user pip install --upgrade"
   displayandexec "Suppression du cache de apt-get                     " "$AG clean"
   displayandexec "Mise à jour des certificats racine                  " "update-ca-certificates"
 }
@@ -115,7 +113,7 @@ UpdateFlatpak() {
 
 UpdateNixPkg() {
   displayandexec "Mise à jour des paquets Nix                         " "\
-  $ExeAsUser NIXPKGS_ALLOW_UNFREE=1 nix profile upgrade --all --impure"
+  exec_as_user NIXPKGS_ALLOW_UNFREE=1 nix profile upgrade --all --impure"
 }
 
 ################################################################################
@@ -148,13 +146,6 @@ CheckUpdateJoplin() {
   CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
 }
 
-CheckUpdateBat() {
-  local SoftwareName='Bat'
-  local v1="$(bat --version | grep -Po '(bat )\K[0-9]+\.[0-9]+\.[0-9]+')"
-  local v2="$($CURL 'https://api.github.com/repos/sharkdp/bat/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
-  CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
-}
-
 CheckUpdateOpensnitch() {
   local SoftwareName='OpenSnitch'
   local v1="$(opensnitchd --version)"
@@ -183,31 +174,17 @@ CheckUpdateYt-dlp() {
   CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
 }
 
-CheckUpdateDeno() {
-  local SoftwareName='Deno'
-  local v1="$($my_user_bin_path/deno --version | grep -Po '^(deno )\K[0-9]+\.[0-9]+\.[0-9]+' 2>/dev/null)"
-  local v2="$($CURL 'https://api.github.com/repos/denoland/deno/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
-  CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
-}
-
-CheckUpdateHashcat() {
-  local SoftwareName='Hashcat'
-  local v1="$(hashcat --version | grep -Po '(v)\K([0-9]+\.[0-9]+\.[0-9]+)')"
-  local v2="$($CURL 'https://api.github.com/repos/hashcat/hashcat/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
-  CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
-}
-
-CheckUpdateVeracrypt() {
-  local SoftwareName='Veracrypt'
-  local v1="$(veracrypt --text --version | grep -Poi '(?<=veracrypt )\K([0-9]+\.[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+\.[0-9]+|[0-9]+\.[0-9]+)(?=$)')"
-  local v2="$($CURL 'https://www.veracrypt.fr/en/Downloads.html' | grep 'tar.bz2' | grep -v '.sig\|x86\|Source\|freebsd' | grep -Po '(?<=veracrypt-)([0-9]+\.[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+-[[:alnum:]]+|[0-9]+\.[0-9]+\.[0-9]+|[0-9]+\.[0-9]+)(?=-setup)')"
-  CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
-}
-
 CheckUpdateVentoy() {
   local SoftwareName='Ventoy'
   local v1="$(cat "$(sed -n 's/^sudo \(.*\)\/.*/\1/p' "$my_bin_path"/ventoy)"/ventoy/version)"
   local v2="$($CURL 'https://api.github.com/repos/ventoy/Ventoy/releases/latest' | grep -Po '"tag_name": "v\K.*?(?=")')"
+  CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
+}
+
+CheckUpdateViewskater() {
+  local SoftwareName='Viewskater'
+  local v1="$(grep -Po '^Exec=.*\K[0-9]+\.[0-9]+\.[0-9]+' /home/"$local_user"/.local/share/applications/viewskater.desktop)"
+  local v2="$($CURL 'https://api.github.com/repos/ggand0/viewskater/releases/latest' | grep -Po '"tag_name": "v?\K[^"]+')"
   CheckAvailableUpdate "$SoftwareName" "$v2" "$v1"
 }
 
@@ -233,14 +210,6 @@ UpdateJoplin() {
   sed -i "s,^Exec=.*,Exec="$manual_install_dir"/Joplin/Joplin-"$joplin_version".AppImage,g" /usr/share/applications/joplin.desktop && \
   [ -f /home/"$local_user"/.config/autostart/joplin.desktop ] && sed -i "s,^Exec=.*,Exec="$manual_install_dir"/Joplin/Joplin-"$joplin_version".AppImage,g" /home/"$local_user"/.config/autostart/joplin.desktop && \
   [ -f "$manual_install_dir"/Joplin/256x256.png ] || $WGET -P "$manual_install_dir"/Joplin/ 'https://raw.githubusercontent.com/laurent22/joplin/master/Assets/LinuxIcons/256x256.png'
-}
-
-UpdateBat() {
-  local bat_version="$1"
-  local tmp_dir="$(mktemp -d)" && \
-  $WGET -P "$tmp_dir" https://github.com/sharkdp/bat/releases/download/v"$bat_version"/bat_"$bat_version"_amd64.deb && \
-  dpkg -i "$tmp_dir"/bat_"$bat_version"_amd64.deb
-  rm -rf "$tmp_dir"
 }
 
 UpdateOpensnitch() {
@@ -274,42 +243,8 @@ UpdateEtcher() {
   [ -f "$manual_install_dir"/balenaEtcher/icon.png ] || $WGET -P "$manual_install_dir"/balenaEtcher/ 'https://github.com/balena-io/etcher/raw/master/assets/icon.png'
 }
 
-UpdateDeno() {
-  local deno_version="$1"
-  local tmp_dir="$($ExeAsUser mktemp -d)"
-  displayandexec "Mise à jour de deno (need after yt-dlp v2025.11.12) " "\
-  $ExeAsUser rm -f "$my_user_bin_path"/deno && \
-  $ExeAsUser $WGET -P "$tmp_dir" https://github.com/denoland/deno/releases/download/v"$deno_version"/deno-x86_64-unknown-linux-gnu.zip && \
-  $ExeAsUser unzip "$tmp_dir"/deno-x86_64-unknown-linux-gnu.zip -d "$my_user_bin_path"/
-  rm -rf "$tmp_dir""
-}
-
 UpdateYt-dlp() {
-  displayandexec "Mise à jour de yt-dlp                               " "$ExeAsUser $my_user_bin_path/yt-dlp --update"
-}
-
-UpdateHashcat() {
-  local hashcat_version="$1"
-  local tmp_dir="$(mktemp -d)" && \
-  rm -rf "$manual_install_dir"/hashcat/ && \
-  rm -f "$my_bin_path"/hashcat && \
-  mkdir "$manual_install_dir"/hashcat/ && \
-  $WGET -P "$tmp_dir" https://github.com/hashcat/hashcat/releases/download/v"$hashcat_version"/hashcat-"$hashcat_version".7z && \
-  7z x "$tmp_dir"/hashcat-"$hashcat_version".7z -o"$manual_install_dir"/hashcat > /dev/null && \
-  chown -R "$local_user":"$local_user" "$manual_install_dir"/hashcat && \
-  ln -s "$manual_install_dir"/hashcat/hashcat-"$hashcat_version"/hashcat.bin "$my_bin_path"/hashcat
-  rm -rf "$tmp_dir"
-}
-
-UpdateVeracrypt() {
-  local veracrypt_version="$1"
-  local tmp_dir="$(mktemp -d)" && \
-  $WGET -P "$tmp_dir" https://launchpad.net/veracrypt/trunk/"$(tr '[:upper:]' '[:lower:]' <<< "$veracrypt_version")"/+download/veracrypt-"$veracrypt_version"-setup.tar.bz2 && \
-  tar xjf "$tmp_dir"/veracrypt-"$veracrypt_version"-setup.tar.bz2 --directory="$tmp_dir" && \
-  "$tmp_dir"/veracrypt-"$veracrypt_version"-setup-gui-x64 --nox11 --noexec --target "$tmp_dir" && \
-  tail -n +$(sed -n 's/.*PACKAGE_START=\([0-9]*\).*/\1/p' "$tmp_dir"/veracrypt_install_gui_x64.sh) "$tmp_dir"/veracrypt_install_gui_x64.sh > "$tmp_dir"/veracrypt_installer.tar && \
-  tar -C / --no-overwrite-dir -xpzvf "$tmp_dir"/veracrypt_installer.tar
-  rm -rf "$tmp_dir"
+  displayandexec "Mise à jour de yt-dlp                               " "exec_as_user $my_user_bin_path/yt-dlp --update"
 }
 
 UpdateVentoy() {
@@ -322,6 +257,16 @@ UpdateVentoy() {
   echo -e "#!/bin/bash\nsudo "$manual_install_dir"/ventoy/ventoy-"$ventoy_version"/VentoyGUI.x86_64" > "$my_bin_path"/ventoy && \
   chmod +x "$my_bin_path"/ventoy
   rm -rf "$tmp_dir"
+}
+
+UpdateViewskater() {
+  local joplin_version="$1"
+  rm -f "$manual_install_dir"/Joplin/Joplin-*.AppImage && \
+  $WGET -P "$manual_install_dir"/Joplin/ https://github.com/laurent22/joplin/releases/download/v"$joplin_version"/Joplin-"$joplin_version".AppImage && \
+  chmod +x "$manual_install_dir"/Joplin/Joplin-"$joplin_version".AppImage && \
+  sed -i "s,^Exec=.*,Exec="$manual_install_dir"/Joplin/Joplin-"$joplin_version".AppImage,g" /usr/share/applications/joplin.desktop && \
+  [ -f /home/"$local_user"/.config/autostart/joplin.desktop ] && sed -i "s,^Exec=.*,Exec="$manual_install_dir"/Joplin/Joplin-"$joplin_version".AppImage,g" /home/"$local_user"/.config/autostart/joplin.desktop && \
+  [ -f "$manual_install_dir"/Joplin/256x256.png ] || $WGET -P "$manual_install_dir"/Joplin/ 'https://raw.githubusercontent.com/laurent22/joplin/master/Assets/LinuxIcons/256x256.png'
 }
 
 ################################################################################
@@ -349,14 +294,15 @@ Keepassxc
 Joplin
 Etcher
 Yt-dlp
-Hashcat
-Veracrypt
 Ventoy
-Opensnitch'
+Opensnitch
+Viewskater'
 
 # plus nécessaire car transformé en package Nix :
 # Bat
 # Deno
+# Veracrypt
+# Hashcat
 
 # plus nécessaire car transformé en flatpak :
 
