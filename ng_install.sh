@@ -1306,7 +1306,7 @@ install_nix() {
   displayandexec "Installation de nix package manager                 " "\
   sh <(curl --silent --location https://nixos.org/nix/install) --daemon --yes && \
   nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs && \
-  nix-shell -p nix-info --run "nix-info -m" && \
+  nix-shell -p nix-info --run 'nix-info -m' && \
   nix-channel --update"
   cat>> /etc/nix/nix.conf << 'EOF'
 experimental-features = nix-command flakes
@@ -1487,7 +1487,7 @@ EOF
 ################################################################################
 
 install_nix
-install_nix_software
+install_nix_packages
 fix_graphic_hwdec_with_nix_software
 install_agent_vm
 
@@ -1687,7 +1687,7 @@ install_opensnitch() {
   $AGI python3-pyqt5.qtsql python3-pyinotify python3-grpcio python3-slugify python3-notify2 && \
   $WGET -P "$tmp_dir" https://github.com/evilsocket/opensnitch/releases/download/v"$opensnitch_stable_version"/python3-opensnitch-ui_"$opensnitch_stable_version"-1_all.deb && \
   $WGET -P "$tmp_dir" https://github.com/evilsocket/opensnitch/releases/download/v"$opensnitch_stable_version"/opensnitch_"$opensnitch_stable_version"-1_amd64.deb && \
-  $AGI pyqt6-dev-tools libqt6sql6 libqt6sql6-sqlite libqt6sql6-sqlite python3-pyqt6 python3-pyqt6.qtsvg && \
+  $AGI pyqt6-dev-tools libqt6sql6 libqt6sql6-sqlite libqt6sql6-sqlite python3-pyqt6 python3-pyqt6.qtsvg python3-six && \
   dpkg -i "$tmp_dir"/opensnitch_"$opensnitch_stable_version"-1_amd64.deb && \
   dpkg -i "$tmp_dir"/python3-opensnitch-ui_"$opensnitch_stable_version"-1_all.deb && \
   $AG install -f -y; \
@@ -1976,12 +1976,11 @@ install_all_manual_install_apps_trixie() {
   install_ansible
   install_sshuttle
   install_weasyprint
-  install_timeshift
+  # install_timeshift
   # install_vscode
   install_brave
   install_ventoy
   install_bindtointerface
-  install_flatpak
   install_markitdown
   install_virtualbox_kvmenabled_with_nix
   install_viewskater
@@ -2008,10 +2007,10 @@ echo '     ################################################################'
 echo ''
 
 #synaptic
-displayandexec "Désinstalation de synaptic                          " "$AG remove -y synaptic"
+# displayandexec "Désinstalation de synaptic                          " "$AG remove -y synaptic"
 
 #de l'outil Parental Control de Gnome
-displayandexec "Désinstalation de Gnome Parental Control            " "$AG remove -y malcontent malcontent-gui"
+# displayandexec "Désinstalation de Gnome Parental Control            " "$AG remove -y malcontent malcontent-gui"
 ################################################################################
 
 ################################################################################
@@ -4015,10 +4014,10 @@ disable_new_unattended_upgrades_system() {
   displayandexec "Désactivation du nouveau système unattended-upgrades" "\
   systemctl mask --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service"
   # Empêche GNOME Software de télécharger ou notifier automatiquement
-  execandlog "gsettings set org.gnome.software download-updates false && \
-  gsettings set org.gnome.software download-updates-notify false && \
-  gsettings set org.gnome.software allow-updates false && \
-  gsettings set org.gnome.software refresh-when-metered false"
+  # execandlog "gsettings set org.gnome.software download-updates false && \
+  # gsettings set org.gnome.software download-updates-notify false && \
+  # gsettings set org.gnome.software allow-updates false && \
+  # gsettings set org.gnome.software refresh-when-metered false"
 }
 disable_new_unattended_upgrades_system
 # Pour vérifier :
@@ -4122,14 +4121,14 @@ create_root_part_snapshot_with_btrfs() {
 check_if_root_part_is_btrfs() {
   if findmnt / --raw --noheadings --output=FSTYPE | grep -qw 'btrfs' &>/dev/null; then
     create_root_part_snapshot_with_btrfs
-  else
-    create_root_part_snapshot_with_timeshift_rsync
-    execandlog "timeshift --list"
-    # On fait le timeshift --list qu'on redirige dans le fichier de log juste pour avoir les infos de la création du snapshot.
-    # Après l'execution du script ng_install et du snapshot avec timeshift, il y a environ 26 Go d'utilisé sur / pour un système basé sur bullseye
-    execandlog "umount -l /run/timeshift/backup"
-    # on démonte le point de montage de timeshift car il n'est plus nécessaire
-    # peut être qu'à terme il serait intéressant de voir pour ajouer une partition dédié pour les backups
+  # else
+  #   create_root_part_snapshot_with_timeshift_rsync
+  #   execandlog "timeshift --list"
+  #   # On fait le timeshift --list qu'on redirige dans le fichier de log juste pour avoir les infos de la création du snapshot.
+  #   # Après l'execution du script ng_install et du snapshot avec timeshift, il y a environ 26 Go d'utilisé sur / pour un système basé sur bullseye
+  #   execandlog "umount -l /run/timeshift/backup"
+  #   # on démonte le point de montage de timeshift car il n'est plus nécessaire
+  #   # peut être qu'à terme il serait intéressant de voir pour ajouer une partition dédié pour les backups
   fi
 }
 
