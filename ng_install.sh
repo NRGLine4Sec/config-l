@@ -712,6 +712,7 @@ exec_as_user() {
   mapfile -t vars < <(compgen -v | grep '[a-z]')
   sudo -u "$local_user" bash -c "$(declare -f); $(declare -p "${vars[@]}"); \"\$@\"" exec_as_user "$@"
 }
+export -f exec_as_user
 
 ################################################################################
 ## remise au propre du terminal
@@ -781,6 +782,7 @@ echo ''
 ## application des mises à jour et modification du sources.list
 ##------------------------------------------------------------------------------
 make_apt_source_list_clean() {
+  is_file_present_and_rmfile "/etc/apt/sources.list"
   cat> /etc/apt/sources.list.d/debian.sources << EOF
 Types: deb deb-src
 URIs: https://deb.debian.org/debian/
@@ -1143,7 +1145,6 @@ install_debian_apt_package() {
   displayandexec "Installation de gcc                                 " "$AGI gcc"
   displayandexec "Installation de genisoimage                         " "$AGI genisoimage" # needed to get isoinfo binnary
   displayandexec "Installation de gitk                                " "$AGI gitk"
-  displayandexec "Installation de hydra-gtk                           " "$AGI hydra-gtk"
   displayandexec "Installation de libnotify-bin                       " "$AGI libnotify-bin"
   displayandexec "Installation de libsecret-tools                     " "$AGI libsecret-tools"
   displayandexec "Installation de linux-cpupower                      " "$AGI linux-cpupower"
@@ -1293,6 +1294,8 @@ echo '     #    INSTALLATION DES LOGICIELS AVEC LE PACKAGE MANAGER NIX    #'
 echo '     ################################################################'
 echo ''
 
+execandlog "is_dir_present_or_mkdir_as_user ${my_user_bin_path}"
+
 ################################################################################
 ## instalation de nix package manager
 ##------------------------------------------------------------------------------
@@ -1305,6 +1308,8 @@ install_nix() {
   cat>> /etc/nix/nix.conf << 'EOF'
 experimental-features = nix-command flakes
 EOF
+
+  export PATH="/home/$local_user/.local/bin:/home/$local_user/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
 
   cat> /etc/sudoers.d/custom_path << EOF
 Defaults secure_path="/home/$local_user/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/home/$local_user/.local/bin"
@@ -1622,7 +1627,7 @@ EOF
 ## instalation de Signal
 ##------------------------------------------------------------------------------
 install_signal() {
-  cat> /etc/apt/sources.list.d/signal-desktop.list << 'EOF'
+  cat> /etc/apt/sources.list.d/signal-desktop.sources << 'EOF'
 Types: deb
 URIs: https://updates.signal.org/desktop/apt/
 Suites: xenial
@@ -4056,7 +4061,7 @@ configure_firewall_firewalld() {
   firewall-cmd --reload && \
   firewall-cmd --set-default-zone=custom && \
   firewall-cmd --permanent --zone=custom --set-target=DROP && \
-  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family='ipv4' port port='${SSH_Port}' protocol='tcp' limit value='10/m' accept" && \
+  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family='ipv4' port port=${SSH_Port} protocol='tcp' limit value='10/m' accept" && \
   firewall-cmd --set-log-denied=all && \
   firewall-cmd --reload"
 }
