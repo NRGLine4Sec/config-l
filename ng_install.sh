@@ -1322,7 +1322,9 @@ EOF
 ################################################################################
 
 install_with_nix_pm() {
-  nix profile add "${1:?missing package name}"
+  local package_name="${1:?missing package name}"
+  shift
+  nix profile add "$package_name" "$@"
 }
 export -f install_with_nix_pm
 
@@ -1391,7 +1393,7 @@ install_nix_packages() {
   displayandexec "Installation de mat2                                " "install_with_nix_pm nixpkgs#mat2"
   displayandexec "Installation de wine                                " "install_with_nix_pm nixpkgs#wine"
   displayandexec "Installation de sg3_utils                           " "install_with_nix_pm nixpkgs#sg3_utils"
-  displayandexec "Installation de glow                                " "install_with_nix_pm nixpkgs#nixpkgs#glow"
+  displayandexec "Installation de glow                                " "install_with_nix_pm nixpkgs#glow"
   displayandexec "Installation de bat                                 " "install_with_nix_pm nixpkgs#bat"
   displayandexec "Installation de sqlite                              " "install_with_nix_pm nixpkgs#sqlite"
   displayandexec "Installation de gocrypt                             " "install_with_nix_pm nixpkgs#gocryptfs"
@@ -2730,6 +2732,7 @@ tmp_test_configure_libreoffice_template() {
   # is_dir_present "/home/${local_user}/Templates" && template_dir="/home/${local_user}/Templates"
   template_dir="/home/${local_user}/Templates"
   is_dir_present_or_mkdir_as_user ${template_dir}
+  cd "${template_dir}" || return 1
   exec_as_user touch "${template_dir}/Fichier Texte.txt"
 
   # exec_as_user touch ""$template_dir"/Document ODT.txt" && \
@@ -3408,7 +3411,7 @@ configure_signal
 configure_brave_incognito_desktop
   execandlog "cp /usr/share/applications/brave-browser.desktop /usr/share/applications/brave-browser-incognito.desktop && \
   sed -i \
-  -e '/^\[Desktop Action /,$d' \
+  -e '/^\[Desktop Action /,\$d' \
   -e 's/^Actions=.*/Actions=new-private-window;/' \
   -e '0,/^Name=Brave Web Browser/s//Name=Brave Incognito Web Browser/' \
   -e '0,/^Exec=.*/s//Exec=\/usr\/bin\/brave-browser-stable --incognito %U/' /usr/share/applications/brave-browser-incognito.desktop && \
@@ -3605,7 +3608,7 @@ for path in $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS; do
   fi
 done
 EOF
-  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x \"/home/${local_user}/.local/share/nautilus/scripts/Open With MPV\""
+  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x '/home/'${local_user}'/.local/share/nautilus/scripts/Open With MPV'"
 }
 install_nautilus_script
 ################################################################################
