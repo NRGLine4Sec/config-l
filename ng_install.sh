@@ -1145,6 +1145,7 @@ install_debian_apt_package() {
   displayandexec "Installation de gcc                                 " "$AGI gcc"
   displayandexec "Installation de genisoimage                         " "$AGI genisoimage" # needed to get isoinfo binnary
   displayandexec "Installation de gitk                                " "$AGI gitk"
+  displayandexec "Installation de libreoffice                         " "$AGI libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw libreoffice-math libreoffice-gtk3 libreoffice-style-elementary libreoffice-l10n-fr"
   displayandexec "Installation de libnotify-bin                       " "$AGI libnotify-bin"
   displayandexec "Installation de libsecret-tools                     " "$AGI libsecret-tools"
   displayandexec "Installation de linux-cpupower                      " "$AGI linux-cpupower"
@@ -1295,11 +1296,13 @@ echo '     ################################################################'
 echo ''
 
 execandlog "is_dir_present_or_mkdir_as_user ${my_user_bin_path}"
+execandlog "is_dir_present_or_mkdir_as_user /home/${local_user}/.local/share/applications"
 
 ################################################################################
 ## instalation de nix package manager
 ##------------------------------------------------------------------------------
 install_nix() {
+  export PATH="/home/${local_user}/.local/bin:/home/${local_user}/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
   displayandexec "Installation de nix package manager                 " "\
   sh <(curl --silent --location https://nixos.org/nix/install) --daemon --yes && \
   nix-channel --add https://nixos.org/channels/nixpkgs-unstable nixpkgs && \
@@ -1308,11 +1311,8 @@ install_nix() {
   cat>> /etc/nix/nix.conf << 'EOF'
 experimental-features = nix-command flakes
 EOF
-
-  export PATH="/home/$local_user/.local/bin:/home/$local_user/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
-
   cat> /etc/sudoers.d/custom_path << EOF
-Defaults secure_path="/home/$local_user/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/home/$local_user/.local/bin"
+Defaults secure_path="/home/${local_user}/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/home/${local_user}/.local/bin"
 EOF
   # probablement nécessaire pour pouvoir executer des programes installés via Nix par sudo
   # ref : [How to make `sudo` preserve $PATH? - Unix & Linux Stack Exchange](https://unix.stackexchange.com/questions/83191/how-to-make-sudo-preserve-path#comment1390149_151188)
@@ -1418,12 +1418,12 @@ install_nix_packages() {
   displayandexec "Installation de veracrypt                           " "NIXPKGS_ALLOW_UNFREE=1 install_with_nix_pm nixpkgs#veracrypt --impure"
   displayandexec "Installation de hashcat                             " "install_with_nix_pm nixpkgs#hashcat"
   displayandexec "Installation de mpv                                 " "install_with_nix_pm nixpkgs#mpv"
-  
 
 
 
 
- 
+
+
   # displayandexec "Installation de mediainfo                           " "install_with_nix_pm nixpkgs#mediainfo"
   # displayandexec "Installation de mediainfo-gui                       " "install_with_nix_pm nixpkgs#mediainfo-gui"
   # on désactive l'install de mediainfo et mediainfo-gui car ils n'ont pas l'air de fonctionner, en tout cas, la commande ne retourne rien du tout sur un fichier vidéo pour lequel on obtient un output correct avec la paquet mediainfo de Debian
@@ -1484,12 +1484,12 @@ exec microvm-run claude "$@"
 EOF
   displayandexec "Création du wrapper pour Claude Code                " "chmod +x /home/"$local_user"/.local/bin/claude-code"
 }
-install_agent_vm
 ################################################################################
 
 install_nix
 install_nix_software
 fix_graphic_hwdec_with_nix_software
+install_agent_vm
 
 #//////////////////////////////////////////////////////////////////////////////#
 #                       INSTALL MANUAL INSTALL APPS                            #
@@ -1687,6 +1687,7 @@ install_opensnitch() {
   $AGI python3-pyqt5.qtsql python3-pyinotify python3-grpcio python3-slugify python3-notify2 && \
   $WGET -P "$tmp_dir" https://github.com/evilsocket/opensnitch/releases/download/v"$opensnitch_stable_version"/python3-opensnitch-ui_"$opensnitch_stable_version"-1_all.deb && \
   $WGET -P "$tmp_dir" https://github.com/evilsocket/opensnitch/releases/download/v"$opensnitch_stable_version"/opensnitch_"$opensnitch_stable_version"-1_amd64.deb && \
+  $AGI pyqt6-dev-tools libqt6sql6 libqt6sql6-sqlite libqt6sql6-sqlite python3-pyqt6 python3-pyqt6.qtsvg && \
   dpkg -i "$tmp_dir"/opensnitch_"$opensnitch_stable_version"-1_amd64.deb && \
   dpkg -i "$tmp_dir"/python3-opensnitch-ui_"$opensnitch_stable_version"-1_all.deb && \
   $AG install -f -y; \
@@ -1742,7 +1743,7 @@ EOF
   is_file_present_and_rmfile "/usr/share/keyrings/timeshift-archive-keyring.gpg" && \
   $WGET --output-document - 'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xa6616109451bbbf2' | gpg --dearmor --output /usr/share/keyrings/timeshift-archive-keyring.gpg && \
   $AG update && \
-  $AGI timeshift"
+  $AGI libgee-0.8-2 libxapp1 rsync timeshift"
 }
 # to get the GPG Key version : https://keyserver.ubuntu.com/pks/lookup?fingerprint=on&op=index&search=0x1B32B87ABAEE357218F6B48CB5B116B72D0F61F0
 # https://launchpad.net/~teejee2008/+archive/ubuntu/timeshift
@@ -1804,7 +1805,7 @@ EOF
   is_file_present_and_rmfile "/usr/share/keyrings/brave-archive-keyring.gpg" && \
   $WGET --output-document - 'https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg' | gpg --dearmor --output /usr/share/keyrings/brave-archive-keyring.gpg && \
   $AG update && \
-  $AGI brave-browser"
+  $AGI fonts-liberation brave-keyring brave-browser"
 }
 # La conf de Brave est dans /home/$USER/.config/BraveSoftware/Brave-Browser/Default
 ################################################################################
@@ -2383,9 +2384,9 @@ EOF
 ##------------------------------------------------------------------------------
 install_fix_zip_file_with_filename_too_long() {
   displayandexec "Installation de fix_zip_file_with_filename_too_long " "\
-  is_file_present_and_rmfile ""$my_user_bin_path"/fix_zip_file_with_filename_too_long.sh" && \
-  cp "$script_path"/scripts/fix_zip_file_with_filename_too_long.sh "$my_user_bin_path"/fix_zip_file_with_filename_too_long.sh && \
-  chmod +x "$my_user_bin_path"/fix_zip_file_with_filename_too_long.sh"
+  is_file_present_and_rmfile ""$my_user_bin_path"/fix_zip_file_with_filename_too_long.py" && \
+  cp "$script_path"/scripts/fix_zip_file_with_filename_too_long.py "$my_user_bin_path"/fix_zip_file_with_filename_too_long.py && \
+  chmod +x "$my_user_bin_path"/fix_zip_file_with_filename_too_long.py"
 }
 ################################################################################
 
@@ -3041,18 +3042,18 @@ configure_zed() {
 }
 configure_zed
 
-  # akamud.vscode-theme-onedark -> 
-  # redhat.vscode-yaml -> 
-  # Y-Ysss.cisco-config-highlight -> 
-  # pustelto.bracketeer -> 
-  # mohsen1.prettify-json -> 
-  # mrmlnc.vscode-apache -> 
-  # vscode-nginx -> 
-  # speedproxies.squid-syntax -> 
-  # wholroyd.jinja -> 
+  # akamud.vscode-theme-onedark ->
+  # redhat.vscode-yaml ->
+  # Y-Ysss.cisco-config-highlight ->
+  # pustelto.bracketeer ->
+  # mohsen1.prettify-json ->
+  # mrmlnc.vscode-apache ->
+  # vscode-nginx ->
+  # speedproxies.squid-syntax ->
+  # wholroyd.jinja ->
   # marduc812.nmap-peek -> Pas d'équivalent pour Zed (à date du 17/09/2026)
-  # william-voyek.vscode-nginx -> 
-  # yzhang.markdown-all-in-one -> 
+  # william-voyek.vscode-nginx ->
+  # yzhang.markdown-all-in-one ->
   # dgenzer.suricata-highlight-vscode -> Pas d'équivalent pour Zed (à date du 17/09/2026)
 ################################################################################
 
@@ -3581,7 +3582,7 @@ fi
 
 # ajout du script nautilus "Open With MPV"
 install_nautilus_script() {
-  exec_as_user cat> "/home/$local_user/.local/share/nautilus/scripts/Open With MPV" << 'EOF'
+  exec_as_user cat> "/home/${local_user}/.local/share/nautilus/scripts/Open With MPV" << 'EOF'
 #!/bin/bash
 # __my_script__
 
@@ -3599,7 +3600,7 @@ for path in $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS; do
   fi
 done
 EOF
-  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x "/home/"$local_user"/.local/share/nautilus/scripts/Open With MPV""
+  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x /home/${local_user}/.local/share/nautilus/scripts/'Open With MPV'"
 }
 install_nautilus_script
 ################################################################################
@@ -4061,7 +4062,7 @@ configure_firewall_firewalld() {
   firewall-cmd --reload && \
   firewall-cmd --set-default-zone=custom && \
   firewall-cmd --permanent --zone=custom --set-target=DROP && \
-  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family='ipv4' port port=${SSH_Port} protocol='tcp' limit value='10/m' accept" && \
+  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family=ipv4 port port=${SSH_Port} protocol=tcp limit value=10/m accept" && \
   firewall-cmd --set-log-denied=all && \
   firewall-cmd --reload"
 }
@@ -4114,7 +4115,6 @@ create_root_part_snapshot_with_btrfs() {
   displayandexec "Création d'un snapshot BTRFS de /                   " "\
   is_dir_present_or_mkdir /.snapshot/ && \
   btrfs subvolume list / && \
-  mkdir /.snapshot && \
   btrfs subvolume snapshot / /.snapshot/@"$now" && \
   btrfs subvolume list /"
 }
@@ -4135,7 +4135,7 @@ check_if_root_part_is_btrfs() {
 
 if [ -z "$fisrt_time_script_executed" ]; then
   root_part_kname="$(lsblk -o KNAME,MOUNTPOINT | awk '{{if ($2 == "/") print $1}}')"
-  check_if_root_part_is_btrfs 
+  check_if_root_part_is_btrfs
 fi
 # on éffectue uniquement un snapshot de la partition root qu'à la première excution du script (c'est à dire, juste après une install au propre du script suite à l'installation de la debian)
 # à noter que timeshift est maitenus par Mint désormais
