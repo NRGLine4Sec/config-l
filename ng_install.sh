@@ -4020,6 +4020,20 @@ disable_new_unattended_upgrades_system
 ################################################################################
 
 ################################################################################
+## instalation de Niri/Noctalia
+##------------------------------------------------------------------------------
+install_niri_noctalia() {
+  local script="niri-noctalia-debian.sh"
+  [ "$WITH_GNOME" = true ] && script="niri-noctalia-nix.sh"
+  echo "$local_user ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/98-niri-tmp && \
+  chmod 0440 /etc/sudoers.d/98-niri-tmp && \
+  trap 'rm -f /etc/sudoers.d/98-niri-tmp' RETURN
+  sudo -u "$local_user" -H bash "$script_path/scripts/$script"
+}
+install_niri_noctalia
+################################################################################
+
+################################################################################
 ## configuration des règles de firewall
 ##------------------------------------------------------------------------------
 configure_firewall_ufw() {
