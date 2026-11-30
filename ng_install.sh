@@ -625,7 +625,7 @@ DCONF_reset="DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus
 # les variables DCONF_* ne doivent pas être appelés entre parenthèses
 
 export my_bin_path='/usr/local/bin'
-export my_user_bin_path="/home/"$local_user"/.local/bin"
+export my_user_bin_path="/home/${local_user}/.local/bin"
 # ref : [Filesystem Hierarchy Standard](https://refspecs.linuxfoundation.org/FHS_2.3/fhs-2.3.html#USRLOCALLOCALHIERARCHY)
 
 # on active le mode case insensitive de bash
@@ -659,27 +659,27 @@ export -f reset_dir_as_user
 
 add_to_user_crontab() {
   local crontab_line_to_add="$1"
-  { crontab -l -u "$local_user" 2>/dev/null || true; echo "$crontab_line_to_add"; } | crontab -u "$local_user" -
+  { crontab -l -u ${local_user} 2>/dev/null || true; echo "$crontab_line_to_add"; } | crontab -u ${local_user} -
 }
 export -f add_to_user_crontab
 # inspiré de : [linux - How do I create a crontab through a script - Stack Overflow](https://stackoverflow.com/questions/4880290/how-do-i-create-a-crontab-through-a-script/51497394#51497394)
 
 exec_graphic_app_with_root_privileges() {
   export DISPLAY=:0
-  sudo -u "$local_user" xhost +SI:localuser:root
+  sudo -u ${local_user} xhost +SI:localuser:root
   sudo -u root timeout 10 "$1"
-  sudo -u "$local_user" xhost -SI:localuser:root
+  sudo -u ${local_user} xhost -SI:localuser:root
 }
 
 exec_graphic_app_with_user_privileges() {
   export DISPLAY=:0
-  sudo -u "$local_user" timeout 10 "$1"
+  sudo -u ${local_user} timeout 10 "$1"
 }
 # cette commande permet de lancer audacity depuis l'utilisateur root :
-# DISPLAY=:0 setsid sudo -u "$local_user" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" audacity &>/dev/null
+# DISPLAY=:0 setsid sudo -u ${local_user} DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" audacity &>/dev/null
 # quit_graceffuly_graphic_apps_from_dbus () {
 #   graphic_application="$1"
-# DISPLAY=:0 sudo -u "$local_user" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" sh -s << EOF
+# DISPLAY=:0 sudo -u ${local_user} DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/"$local_user_uid"/bus" sh -s << EOF
 # gdbus call \
 #   --session \
 #   --dest org.gnome.Shell \
@@ -710,7 +710,7 @@ exec_graphic_app_with_user_privileges() {
 exec_as_user() {
   local -a vars
   mapfile -t vars < <(compgen -v | grep '[a-z]')
-  sudo -u "$local_user" bash -c "$(declare -f); $(declare -p "${vars[@]}"); \"\$@\"" exec_as_user "$@"
+  sudo -u ${local_user} bash -c "$(declare -f); $(declare -p "${vars[@]}"); \"\$@\"" exec_as_user "$@"
 }
 export -f exec_as_user
 
@@ -1322,10 +1322,14 @@ EOF
 ################################################################################
 
 install_with_nix_pm() {
-  locale package_name="$1"
-  nix profile add "$package_name"
+  nix profile add "${1:?missing package name}"
 }
 export -f install_with_nix_pm
+
+install_unfree_with_nix_pm() {
+  NIXPKGS_ALLOW_UNFREE=1 install_with_nix_pm "${1:?missing package name}" --impure
+}
+export -f install_unfree_with_nix_pm
 
 ################################################################################
 ## instalation des paquets avec Nix Package Manager
@@ -1374,7 +1378,7 @@ install_nix_packages() {
   displayandexec "Installation de gparted                             " "install_with_nix_pm nixpkgs#gparted"
   displayandexec "Installation de sshpass                             " "install_with_nix_pm nixpkgs#sshpass"
   displayandexec "Installation de strace                              " "install_with_nix_pm nixpkgs#strace"
-  displayandexec "Installation de rdesktop                            " "install_with_nix_pm nixpkgs#rdesktop"
+  # displayandexec "Installation de rdesktop                            " "install_with_nix_pm nixpkgs#rdesktop"
   displayandexec "Installation de gimp                                " "install_with_nix_pm nixpkgs#gimp"
   displayandexec "Installation de rsync                               " "install_with_nix_pm nixpkgs#rsync"
   displayandexec "Installation de wireshark                           " "install_with_nix_pm nixpkgs#wireshark"
@@ -1415,7 +1419,7 @@ install_nix_packages() {
   displayandexec "Installation de passt                               " "install_with_nix_pm nixpkgs#passt"
   displayandexec "Installation de deno                                " "install_with_nix_pm nixpkgs#deno" # need after yt-dlp v2025.11.12
   displayandexec "Installation de secure-delete                       " "install_with_nix_pm nixpkgs#thc-secure-delete"
-  displayandexec "Installation de veracrypt                           " "NIXPKGS_ALLOW_UNFREE=1 install_with_nix_pm nixpkgs#veracrypt --impure"
+  displayandexec "Installation de veracrypt                           " "install_unfree_with_nix_pm nixpkgs#veracrypt"
   displayandexec "Installation de hashcat                             " "install_with_nix_pm nixpkgs#hashcat"
   displayandexec "Installation de mpv                                 " "install_with_nix_pm nixpkgs#mpv"
 
@@ -1435,10 +1439,10 @@ install_nix_packages() {
     if [ -n "$xxhsum_path" ] \
       && [ "${xxhsum_path#/nix/store/}" = "$xxhsum_path" ] \
       && [ ! -e "${xxhsum_path%/*}/xxh128sum" ]; then
-      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh32sum
-      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh64sum
-      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh128sum
-      ln -sfn "$xxhsum_path" /home/"$local_user"/.local/bin/xxh3sum
+      ln -sfn "$xxhsum_path" /home/${local_user}/.local/bin/xxh32sum
+      ln -sfn "$xxhsum_path" /home/${local_user}/.local/bin/xxh64sum
+      ln -sfn "$xxhsum_path" /home/${local_user}/.local/bin/xxh128sum
+      ln -sfn "$xxhsum_path" /home/${local_user}/.local/bin/xxh3sum
     fi
   }
   export -f install_xxhsum_binary
@@ -1457,32 +1461,32 @@ install_nix_packages() {
 }
 
 create_mpv_wrapper() {
-  exec_as_user cat> /home/"$local_user"/.local/bin/mpv << 'EOF'
+  exec_as_user cat> /home/${local_user}/.local/bin/mpv << 'EOF'
 #!/bin/bash
 # __my_script__
 
 exec nixGL -- $HOME/.nix-profile/bin/mpv "$@"
 EOF
-  displayandexec "Création du wrapper pour mpv (for nixGL)            " "chmod +x /home/"$local_user"/.local/bin/mpv"
+  displayandexec "Création du wrapper pour mpv (for nixGL)            " "chmod +x /home/${local_user}/.local/bin/mpv"
 }
 
 fix_graphic_hwdec_with_nix_software() {
   # Pour gérer correctement les paquets graphiques nécessitant notamment de l'accélération matériel
-  displayandexec "Installation de nixGL                               " "install_with_nix_pm github:nix-community/nixGL --impure"
+  displayandexec "Installation de nixGL                               " "install_unfree_with_nix_pm github:nix-community/nixGL"
   create_mpv_wrapper
 }
 
 install_agent_vm() {
   displayandexec "Installation de agent-vm                            " "install_with_nix_pm github:nix-gizmos/agent-vm"
   is_dir_present_or_mkdir_as_user "/home/$local_user/.ai_workdir"
-  exec_as_user cat> /home/"$local_user"/.local/bin/claude-code << 'EOF'
+  exec_as_user cat> /home/${local_user}/.local/bin/claude-code << 'EOF'
 #!/bin/bash
 # __my_script__
 
 export WORK_DIR=$HOME/.ai_workdir
 exec microvm-run claude "$@"
 EOF
-  displayandexec "Création du wrapper pour Claude Code                " "chmod +x /home/"$local_user"/.local/bin/claude-code"
+  displayandexec "Création du wrapper pour Claude Code                " "chmod +x /home/${local_user}/.local/bin/claude-code"
 }
 ################################################################################
 
@@ -1550,7 +1554,7 @@ EOF
 ##------------------------------------------------------------------------------
 install_virtualbox_kvmenabled_with_nix() {
   is_dir_present_or_mkdir_as_user "/home/$local_user/.config/nix-flakes/virtualbox/"
-  exec_as_user cat> /home/"$local_user"/.config/nix-flakes/virtualbox/flake.nix << 'EOF'
+  exec_as_user cat> /home/${local_user}/.config/nix-flakes/virtualbox/flake.nix << 'EOF'
 {
   description = "VirtualBox with KVM backend";
 
@@ -1570,8 +1574,8 @@ install_virtualbox_kvmenabled_with_nix() {
     };
 }
 EOF
-  exec_as_user nix profile add /home/"$local_user"/.config/nix-flakes/virtualbox#virtualbox
-  exec_as_user nix flake update --flake /home/"$local_user"/.config/nix-flakes/virtualbox
+  exec_as_user nix profile add /home/${local_user}/.config/nix-flakes/virtualbox#virtualbox
+  exec_as_user nix flake update --flake /home/${local_user}/.config/nix-flakes/virtualbox
 }
 ################################################################################
 
@@ -2342,12 +2346,12 @@ install_update_my_zshrc() {
 
 export my_bin_path='/usr/local/bin'
 export local_user="$(getent passwd 1000 | awk -F':' '{print $1}')"
-export my_user_bin_path="/home/"$local_user"/.local/bin"
+export my_user_bin_path="/home/${local_user}/.local/bin"
 
-mv /home/"$local_user"/.zshrc /home/"$local_user"/.zshrc.old && \
-curl -sL -o /home/"$local_user"/.zshrc "https://raw.githubusercontent.com/NRGLine4Sec/config-l/refs/heads/main/dot_files/.zshrc" && \
+mv /home/${local_user}/.zshrc /home/${local_user}/.zshrc.old && \
+curl -sL -o /home/${local_user}/.zshrc "https://raw.githubusercontent.com/NRGLine4Sec/config-l/refs/heads/main/dot_files/.zshrc" && \
 curl -sL -o /tmp/my_user.zshrc "https://raw.githubusercontent.com/NRGLine4Sec/config-l/refs/heads/main/dot_files/my_user.zshrc" && \
-envsubst '$my_bin_path $local_user $my_user_bin_path' < /tmp/my_user.zshrc >> /home/"$local_user"/.zshrc
+envsubst '$my_bin_path $local_user $my_user_bin_path' < /tmp/my_user.zshrc >> /home/${local_user}/.zshrc
 }
 EOF
   displayandexec "Installation du script update_my_zshrc              " "\
@@ -2365,12 +2369,12 @@ install_update_my_bashrc() {
 
 export my_bin_path='/usr/local/bin'
 export local_user="$(getent passwd 1000 | awk -F':' '{print $1}')"
-export my_user_bin_path="/home/"$local_user"/.local/bin"
+export my_user_bin_path="/home/${local_user}/.local/bin"
 
-mv /home/"$local_user"/.bashrc /home/"$local_user"/.bashrc.old && \
-curl -sL -o /home/"$local_user"/.bashrc "https://raw.githubusercontent.com/NRGLine4Sec/config-l/refs/heads/main/dot_files/.bashrc" && \
+mv /home/${local_user}/.bashrc /home/${local_user}/.bashrc.old && \
+curl -sL -o /home/${local_user}/.bashrc "https://raw.githubusercontent.com/NRGLine4Sec/config-l/refs/heads/main/dot_files/.bashrc" && \
 curl -sL -o /tmp/my_user.bashrc "https://raw.githubusercontent.com/NRGLine4Sec/config-l/refs/heads/main/dot_files/my_user.bashrc" && \
-envsubst '$my_bin_path $local_user $my_user_bin_path' < /tmp/my_user.bashrc >> /home/"$local_user"/.bashrc
+envsubst '$my_bin_path $local_user $my_user_bin_path' < /tmp/my_user.bashrc >> /home/${local_user}/.bashrc
 }
 EOF
   displayandexec "Installation du script update_my_bashrc             " "\
@@ -2518,10 +2522,10 @@ configure_ssh
 ## configuration de SSHFS
 ##------------------------------------------------------------------------------
 # création du répertoire qui servira de point de montage pour SSHFS
-# on le créer dans /home/"$local_user"/.mnt/sshfs/ car cela permet de lire et écrire sans élévation de privilège lors de l'execution de la session SSHFS
+# on le créer dans /home/${local_user}/.mnt/sshfs/ car cela permet de lire et écrire sans élévation de privilège lors de l'execution de la session SSHFS
 configure_sshfs() {
   displayandexec "Configuration de sshfs                              " "\
-  is_dir_present_or_mkdir_as_user "/home/"$local_user"/.mnt/sshfs/""
+  is_dir_present_or_mkdir_as_user "/home/${local_user}/.mnt/sshfs/""
 }
 configure_sshfs
 ################################################################################
@@ -2530,10 +2534,10 @@ configure_sshfs
 ## configuration d'un répertoire pour monter des loop_device
 ##------------------------------------------------------------------------------
 # création du répertoire qui servira de point de montage pour des loop device
-# on le créer dans /home/"$local_user"/.mnt/loop_device/ car cela permet de lire et écrire sans élévation de privilège lors de l'execution du mount
+# on le créer dans /home/${local_user}/.mnt/loop_device/ car cela permet de lire et écrire sans élévation de privilège lors de l'execution du mount
 configure_loop_device_mount_dir() {
   displayandexec "Configuration d'un répertoire pour mount loop_device" "\
-  is_dir_present_or_mkdir_as_user "/home/"$local_user"/.mnt/loop_device/""
+  is_dir_present_or_mkdir_as_user "/home/${local_user}/.mnt/loop_device/""
 }
 configure_loop_device_mount_dir
 ################################################################################
@@ -2542,10 +2546,10 @@ configure_loop_device_mount_dir
 ## configuration d'un répertoire pour monter gocryptfs
 ##------------------------------------------------------------------------------
 # création du répertoire qui servira de point de montage pour des gocryptfs
-# on le créer dans /home/"$local_user"/.mnt/gocryptfs/ car cela permet de lire et écrire sans élévation de privilège lors de l'execution du mount
+# on le créer dans /home/${local_user}/.mnt/gocryptfs/ car cela permet de lire et écrire sans élévation de privilège lors de l'execution du mount
 configure_gocryptfs_mount_dir() {
   displayandexec "Configuration d'un répertoire pour mount gocryptfs  " "\
-  is_dir_present_or_mkdir_as_user "/home/"$local_user"/.mnt/gocryptfs/""
+  is_dir_present_or_mkdir_as_user "/home/${local_user}/.mnt/gocryptfs/""
 }
 configure_gocryptfs_mount_dir
 ################################################################################
@@ -2671,8 +2675,8 @@ configure_wireshark
 ##------------------------------------------------------------------------------
 configure_etcher() {
   displayandexec "Configuration de etcher                             " "\
-  reset_dir_as_user "/home/"$local_user"/.config/balena-etcher-electron/""
-  exec_as_user cat> /home/"$local_user"/.config/balena-etcher-electron/config.json << 'EOF'
+  reset_dir_as_user "/home/${local_user}/.config/balena-etcher-electron/""
+  exec_as_user cat> /home/${local_user}/.config/balena-etcher-electron/config.json << 'EOF'
 {
   "errorReporting": false,
   "updatesEnabled": false,
@@ -2689,8 +2693,8 @@ configure_etcher
 ## configuration des fichiers template
 ##------------------------------------------------------------------------------
 # create_template_for_new_file() {
-#   is_dir_present "/home/"$local_user"/Modèles" && template_dir="/home/"$local_user"/Modèles"
-#   is_dir_present "/home/"$local_user"/Templates" && template_dir="/home/"$local_user"/Templates"
+#   is_dir_present "/home/${local_user}/Modèles" && template_dir="/home/${local_user}/Modèles"
+#   is_dir_present "/home/${local_user}/Templates" && template_dir="/home/${local_user}/Templates"
 #   exec_as_user touch ""$template_dir"/Fichier Texte.txt" && \
 #   exec_as_user touch ""$template_dir"/Document ODT.txt" && \
 #   exec_as_user unoconv -f odt ""$template_dir"/Document ODT.txt" && \
@@ -2722,15 +2726,17 @@ configure_etcher
 # [Error in function createSettingsDocument (elements.cxx) when using a libreoffice command - Ask Ubuntu](https://askubuntu.com/questions/678125/error-in-function-createsettingsdocument-elements-cxx-when-using-a-libreoffice/1092715#1092715)
 
 tmp_test_configure_libreoffice_template() {
-  is_dir_present "/home/"$local_user"/Modèles" && template_dir="/home/"$local_user"/Modèles"
-  is_dir_present "/home/"$local_user"/Templates" && template_dir="/home/"$local_user"/Templates"
-  exec_as_user touch ""$template_dir"/Fichier Texte.txt"
+  # is_dir_present "/home/${local_user}/Modèles" && template_dir="/home/${local_user}/Modèles"
+  # is_dir_present "/home/${local_user}/Templates" && template_dir="/home/${local_user}/Templates"
+  template_dir="/home/${local_user}/Templates"
+  is_dir_present_or_mkdir_as_user ${template_dir}
+  exec_as_user touch "${template_dir}/Fichier Texte.txt"
 
   # exec_as_user touch ""$template_dir"/Document ODT.txt" && \
   # exec_as_user "$(realpath $(command -v libreoffice))".bin --nologo --nofirststartwizard --invisible --norestore --headless --convert-to odt ""$template_dir"/Document ODT.txt" --outdir "$template_dir" && \
   # rm -f ""$template_dir"/Document ODT.txt"
 
-  # initialise /home/"$local_user"/.config/libreoffice/
+  # initialise /home/${local_user}/.config/libreoffice/
   exec_as_user timeout \
   --signal=TERM \
   --kill-after=25s 20s \
@@ -2775,7 +2781,7 @@ export -f tmp_test_configure_libreoffice_template
 displayandexec "Configuration des templates libreoffice             " "\
   tmp_test_configure_libreoffice_template"
 
-# On est obliger d'utiliser "$(realpath $(command -v libreoffice))".bin à la place de "libreoffice", c'est à dire le binaire soffice et non le script de lancement produit par Debian, car sinon on obtiens cette érreur lorsqu'on tente de lancer la commande via sudo -u "$local_user" :
+# On est obliger d'utiliser "$(realpath $(command -v libreoffice))".bin à la place de "libreoffice", c'est à dire le binaire soffice et non le script de lancement produit par Debian, car sinon on obtiens cette érreur lorsqu'on tente de lancer la commande via sudo -u ${local_user} :
 # /usr/bin/libreoffice: 56: cd: can't cd to /root
 
 # cette fonction permet d'obtenir dans le clique droit de nautilus l'accès à "Nouveau Document -> Ficher Texte"
@@ -2791,10 +2797,10 @@ configure_libreoffice() {
   # Exec=env GTK_THEME=Adwaita:light libreoffice --writer
 
   # disable java settings in LibreOffice
-  # exec_as_user sed -i 's%<enabled xsi:nil="false">true</enabled>%<enabled xsi:nil="false">false</enabled>%g' /home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
+  # exec_as_user sed -i 's%<enabled xsi:nil="false">true</enabled>%<enabled xsi:nil="false">false</enabled>%g' /home/${local_user}/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
   # il faut potentiellement le mettre comme ça :
-  is_file_present "/home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml" && \
-  exec_as_user sed -i 's%<enabled xsi:nil=".*>$%<enabled xsi:nil="false">false</enabled>%g' /home/"$local_user"/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
+  is_file_present "/home/${local_user}/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml" && \
+  exec_as_user sed -i 's%<enabled xsi:nil=".*>$%<enabled xsi:nil="false">false</enabled>%g' /home/${local_user}/.config/libreoffice/4/user/config/javasettings_Linux_X86_64.xml
 
   # ref : https://ask.libreoffice.org/en/question/167622/how-to-disable-java-in-configuration-files/
   # Pour aider à chercher les fichiers concernés par la modification de la configuration
@@ -2808,16 +2814,16 @@ configure_libreoffice() {
 
   # cette configuration n'existe pas dans le fichier après une install, il faut donc trouver le moyen de l'ajouter en insérant la ligne
   # Pour changer la valeur du niveau de sécurité des macros de Elevé à Très Elevé
-  is_file_present "/home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu" && \
-  exec_as_user sed -i 's%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>2</value></prop></item>%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>%g' /home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu
+  is_file_present "/home/${local_user}/.config/libreoffice/4/user/registrymodifications.xcu" && \
+  exec_as_user sed -i 's%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>2</value></prop></item>%<item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>%g' /home/${local_user}/.config/libreoffice/4/user/registrymodifications.xcu
   # rajouter || créer le contenu du fichier avec un cat EOF
 
   # Pour faire en sorte que l'autosave se fasse toute les 1 minute (à la place des 10 minutes par défaut)
-  # grep -n -i autosave.*TimeIntervall /home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu
+  # grep -n -i autosave.*TimeIntervall /home/${local_user}/.config/libreoffice/4/user/registrymodifications.xcu
   # il faudra changer la value de 10 à 1
 
   # Pour insérer la ligne lorsque le fichier existe :
-  # sed -i '\%</oor:items>%i <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>' /home/"$local_user"/.config/libreoffice/4/user/registrymodifications.xcu
+  # sed -i '\%</oor:items>%i <item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop></item>' /home/${local_user}/.config/libreoffice/4/user/registrymodifications.xcu
 }
 configure_libreoffice
 ################################################################################
@@ -2840,9 +2846,9 @@ configure_nano
 ##------------------------------------------------------------------------------
 configure_bat() {
   displayandexec "Configuration de bat                                " "\
-  is_file_present_and_rmfile "/home/"$local_user"/.config/bat/config" && \
+  is_file_present_and_rmfile "/home/${local_user}/.config/bat/config" && \
   exec_as_user bat --generate-config-file"
-  exec_as_user cat>> /home/"$local_user"/.config/bat/config << 'EOF'
+  exec_as_user cat>> /home/${local_user}/.config/bat/config << 'EOF'
 
 --paging=never
 --style=header-filename
@@ -2982,7 +2988,7 @@ configure_opensnitch
 ## configuration de VSCode
 ##------------------------------------------------------------------------------
 configure_vscode() {
-  execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/.config/Code/User/""
+  execandlog "is_dir_present_or_mkdir_as_user "/home/${local_user}/.config/Code/User/""
   execandlog "exec_as_user code --force --install-extension akamud.vscode-theme-onedark"
   execandlog "exec_as_user code --force --install-extension redhat.vscode-yaml"
   execandlog "exec_as_user code --force --install-extension Y-Ysss.cisco-config-highlight"
@@ -2996,7 +3002,7 @@ configure_vscode() {
   execandlog "exec_as_user code --force --install-extension william-voyek.vscode-nginx"
   execandlog "exec_as_user code --force --install-extension yzhang.markdown-all-in-one"
   execandlog "exec_as_user code --force --install-extension dgenzer.suricata-highlight-vscode"
-  exec_as_user tee /home/"$local_user"/.config/Code/User/settings.json << 'EOF' >/dev/null
+  exec_as_user tee /home/${local_user}/.config/Code/User/settings.json << 'EOF' >/dev/null
 {
     "workbench.colorTheme": "Atom One Dark",
     "update.mode": "none",
@@ -3025,7 +3031,7 @@ EOF
 
 # on utilise le --force pour pouvoir mettre à jour l'extension si elle est déjà installée (utile notamment dans le cas d'une relance du script ng_install.sh)
 
-# le répertoire /home/"$local_user"/.config/Code/ se créer uniquement après un premier lancement en graphique
+# le répertoire /home/${local_user}/.config/Code/ se créer uniquement après un premier lancement en graphique
 
   # execandlog "exec_as_user code --force --install-extension ms-vscode.PowerShell"
   # à vérifier si cette extension est vraiment nécessaire, à priori elle permet surtout de gérer l'execution et le debugage des scripts powershell (en gros plus utile sur un windows que sur un linux)
@@ -3104,7 +3110,7 @@ Alt+down  add video-pan-y -0.01         # move the video up
 # Copy filepath of current playing file
 Ctrl+b show-text "${path} copied to clipboard"; run sh -c "echo -n \"${path}\" | xclip -selection clipboard"
 EOF
-  exec_as_user cat> /home/"$local_user"/.config/mpv/mpv.conf << 'EOF'
+  exec_as_user cat> /home/${local_user}/.config/mpv/mpv.conf << 'EOF'
 # Enable hardware decoding if available
 hwdec=vaapi
 
@@ -3138,8 +3144,8 @@ configure_mpv
 ##------------------------------------------------------------------------------
 configure_typora() {
   displayandexec "Configuration de typora                             " "\
-  reset_dir_as_user "/home/"$local_user"/.config/Typora/"" && \
-  exec_as_user cat> /home/"$local_user"/.config/Typora/profile.data << 'EOF'
+  reset_dir_as_user "/home/${local_user}/.config/Typora/"" && \
+  exec_as_user cat> /home/${local_user}/.config/Typora/profile.data << 'EOF'
 7b22696e697469616c697a655f766572223a22302e392e3738222c226c696e655f656e64696e675f63726c66223a66616c73652c227072654c696e65627265616b4f6e4578706f7274223a747275652c2275756964223a2237346265383439362d343239372d343362382d616633632d336439343463646432376439222c227374726963745f6d6f6465223a747275652c22636f70795f6d61726b646f776e5f62795f64656661756c74223a747275652c226261636b67726f756e64436f6c6f72223a2223333633423430222c227468656d65223a226e696768742e637373222c22736964656261725f746162223a22222c2273656e645f75736167655f696e666f223a66616c73652c22656e61626c654175746f53617665223a747275652c226c617374436c6f736564426f756e6473223a7b2266756c6c73637265656e223a66616c73652c226d6178696d697a6564223a747275657d7d
 EOF
 }
@@ -3152,8 +3158,8 @@ configure_typora
 ##------------------------------------------------------------------------------
 configure_ghostty() {
   displayandexec "Configuration de ghostty                            " "\
-  reset_dir_as_user "/home/"$local_user"/.config/ghostty/"" && \
-  exec_as_user cat> /home/"$local_user"/.config/ghostty/config.ghostty << 'EOF'
+  reset_dir_as_user "/home/${local_user}/.config/ghostty/"" && \
+  exec_as_user cat> /home/${local_user}/.config/ghostty/config.ghostty << 'EOF'
 palette = 0=#21252b
 palette = 1=#e06c75
 palette = 2=#98c379
@@ -3258,8 +3264,8 @@ configure_ghostty
 # apt-get install -y sqlite3 && sqlite3 .config/joplin-desktop/database.sqlite "select * from settings"
 configure_joplin() {
   displayandexec "Configuration de joplin                             " "\
-  is_dir_present_or_mkdir_as_user "/home/"$local_user"/.config/Joplin/""
-# exec_as_user cat> /home/"$local_user"/.config/Joplin/Preferences << 'EOF'
+  is_dir_present_or_mkdir_as_user "/home/${local_user}/.config/Joplin/""
+# exec_as_user cat> /home/${local_user}/.config/Joplin/Preferences << 'EOF'
 # {"spellcheck":{"dictionaries":["fr"],"dictionary":""}}
 # EOF
 }
@@ -3271,8 +3277,8 @@ configure_joplin
 ##------------------------------------------------------------------------------
 configure_handbrake() {
   displayandexec "Configuration de handbrake                          " "\
-  reset_dir_as_user "/home/"$local_user"/.config/ghb/" && \
-  { [ -f /home/"$local_user"/.config/ghb/preferences.json ] && exec_as_user sed -E -i '/("UseM4v":) (false|true)/{s/true/false/;}' /home/"$local_user"/.config/ghb/preferences.json; } || true"
+  reset_dir_as_user "/home/${local_user}/.config/ghb/" && \
+  { [ -f /home/${local_user}/.config/ghb/preferences.json ] && exec_as_user sed -E -i '/("UseM4v":) (false|true)/{s/true/false/;}' /home/${local_user}/.config/ghb/preferences.json; } || true"
 }
 configure_handbrake
 # permet de décocher la case "Utiliser l'extension de fichier compatible iPod/iTunes (.m4v) pour MP4" (Fichier -> Préférences -> Général)
@@ -3284,14 +3290,14 @@ configure_handbrake
 ################################################################################
 ## configuration de geeqie
 ##------------------------------------------------------------------------------
-# On est obliger de créer le fichier de conf (/home/"$local_user"/.config/geeqie/geeqierc.xml) en lancant geeqie graphiquement et ensuite en allant dans Edit -> Preference -> cliquer sur OK
+# On est obliger de créer le fichier de conf (/home/${local_user}/.config/geeqie/geeqierc.xml) en lancant geeqie graphiquement et ensuite en allant dans Edit -> Preference -> cliquer sur OK
 # Il semblerait que le fichier de conf se créer aussi lorsqu'on lance Geeqie et qu'on le quitte proprement (en appuyant sur la croix en haut de la fenêtre)
 configure_geeqie() {
   local app_id="org.geeqie.Geeqie"
   local rc="/home/${local_user}/.var/app/${app_id}/config/geeqie/geeqierc.xml"
 
   # Geeqie réécrit geeqierc.xml à la fermeture : inutile de modifier s'il tourne
-  if pgrep -u "$local_user" -x geeqie >/dev/null; then
+  if pgrep -u ${local_user} -x geeqie >/dev/null; then
     echo "Geeqie is running, close it before configuring" >&2
     return 1
   fi
@@ -3310,16 +3316,16 @@ configure_geeqie
 ################################################################################
 
 # ajout du dossier partagé pour VirtualBox
-execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/dossier_partage_VM/""
+execandlog "is_dir_present_or_mkdir_as_user "/home/${local_user}/dossier_partage_VM/""
 
 # ajout du dossier autostart pour les apps qui se lance au démarage
-execandlog "reset_dir_as_user "/home/"$local_user"/.config/autostart/""
+execandlog "reset_dir_as_user "/home/${local_user}/.config/autostart/""
 
 ################################################################################
 ## configuration des applis qui doivent se lancer au démarage
 ##------------------------------------------------------------------------------
 #signal
-# exec_as_user cat> /home/"$local_user"/.config/autostart/signal.desktop << 'EOF'
+# exec_as_user cat> /home/${local_user}/.config/autostart/signal.desktop << 'EOF'
 # [Desktop Entry]
 # Name=Signal
 # Comment=Private messaging from your desktop
@@ -3330,11 +3336,11 @@ execandlog "reset_dir_as_user "/home/"$local_user"/.config/autostart/""
 # StartupWMClass=Signal
 # Categories=Network;InstantMessaging;Chat;
 # EOF
-ln -s /usr/share/applications/signal-desktop.desktop /home/"$local_user"/.config/autostart/signal-desktop.disable_for_now
+ln -s /usr/share/applications/signal-desktop.desktop /home/${local_user}/.config/autostart/signal-desktop.disable_for_now
 # on n'active pas le démarage automatique de Signal pour être sur qu'il n'y a pas de risques de créer des problèmes pour le re-import des données depuis l'ancienne install debian
 
 #terminal
-exec_as_user cat> /home/"$local_user"/.config/autostart/terminal.desktop << 'EOF'
+exec_as_user cat> /home/${local_user}/.config/autostart/terminal.desktop << 'EOF'
 [Desktop Entry]
 Name=Ghostty
 Comment=lancement du terminal Ghostty au démarage
@@ -3344,7 +3350,7 @@ Terminal=false
 EOF
 
 #keepassxc
-# exec_as_user cat> /home/"$local_user"/.config/autostart/keepassxc.desktop << EOF
+# exec_as_user cat> /home/${local_user}/.config/autostart/keepassxc.desktop << EOF
 # [Desktop Entry]
 # Name=KeePassXC
 # Comment=Password Manager
@@ -3353,11 +3359,11 @@ EOF
 # Terminal=false
 # Hidden=false
 # EOF
-ln -s /usr/share/applications/keepassxc.desktop /home/"$local_user"/.config/autostart/keepassxc.desktop
+ln -s /usr/share/applications/keepassxc.desktop /home/${local_user}/.config/autostart/keepassxc.desktop
 
 
 #joplin
-# exec_as_user cat> /home/"$local_user"/.config/autostart/joplin.desktop << EOF
+# exec_as_user cat> /home/${local_user}/.config/autostart/joplin.desktop << EOF
 # [Desktop Entry]
 # Name=Joplin
 # Comment=Markdown Editor
@@ -3451,9 +3457,9 @@ configure_nix_glibc_locales
 ## configuration de audacity
 ##------------------------------------------------------------------------------
 configure_audacity() {
-  if [ -f /home/"$local_user"/.audacity-data/audacity.cfg ]; then
-    sed -i '/^Enabled=1/a [GUI]' /home/"$local_user"/.audacity-data/audacity.cfg && \
-    sed -i '/^[GUI]/a ShowSplashScreen=0' /home/"$local_user"/.audacity-data/audacity.cfg
+  if [ -f /home/${local_user}/.audacity-data/audacity.cfg ]; then
+    sed -i '/^Enabled=1/a [GUI]' /home/${local_user}/.audacity-data/audacity.cfg && \
+    sed -i '/^[GUI]/a ShowSplashScreen=0' /home/${local_user}/.audacity-data/audacity.cfg
   fi
 }
 configure_audacity
@@ -3468,7 +3474,7 @@ configure_audacity
 ## configuration des MIME types
 ##------------------------------------------------------------------------------
 configure_mime_types() {
-  exec_as_user cat> /home/"$local_user"/.config/mimeapps.list << 'EOF'
+  exec_as_user cat> /home/${local_user}/.config/mimeapps.list << 'EOF'
 [Added Associations]
 application/vnd.jgraph.mxfile=com.jgraph.drawio.desktop;
 application/x-php=dev.zed.Zed.desktop;
@@ -3519,8 +3525,8 @@ configure_mime_types
 # bien faire attention au point virgule, présent dans "Added Associations" mais pas dans "Default Applications"
 
 configure_mime_types_association_drawio() {
-  execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/.local/share/mime/packages/"" && \
-  exec_as_user cat> /home/"$local_user"/.local/share/mime/packages/drawio.xml << 'EOF'
+  execandlog "is_dir_present_or_mkdir_as_user "/home/${local_user}/.local/share/mime/packages/"" && \
+  exec_as_user cat> /home/${local_user}/.local/share/mime/packages/drawio.xml << 'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/vnd.jgraph.mxfile">
@@ -3538,14 +3544,14 @@ configure_mime_types_association_drawio() {
   </mime-type>
 </mime-info>
 EOF
-  execandlog "exec_as_user update-mime-database /home/"$local_user"/.local/share/mime"
+  execandlog "exec_as_user update-mime-database /home/${local_user}/.local/share/mime"
 }
 configure_mime_types_association_drawio
 # ref : [Give *.drawio files MIME type to make application association work](https://gist.github.com/giner/0eb272c11085036c4438413f6de0e454)
 
 configure_mime_types_association_dot_ts_file() {
-  execandlog "is_dir_present_or_mkdir_as_user "/home/"$local_user"/.local/share/mime/packages/"" && \
-  exec_as_user cat> /home/"$local_user"/.local/share/mime/packages/ts.xml << 'EOF'
+  execandlog "is_dir_present_or_mkdir_as_user "/home/${local_user}/.local/share/mime/packages/"" && \
+  exec_as_user cat> /home/${local_user}/.local/share/mime/packages/ts.xml << 'EOF'
 <?xml version="1.0" encoding="utf-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <!-- map .ts to video/mp2t (MIME standard) -->
@@ -3555,7 +3561,7 @@ configure_mime_types_association_dot_ts_file() {
   </mime-type>
 </mime-info>
 EOF
-  execandlog "exec_as_user update-mime-database /home/"$local_user"/.local/share/mime"
+  execandlog "exec_as_user update-mime-database /home/${local_user}/.local/share/mime"
 }
 configure_mime_types_association_dot_ts_file
 ################################################################################
@@ -3599,7 +3605,7 @@ for path in $NAUTILUS_SCRIPT_SELECTED_FILE_PATHS; do
   fi
 done
 EOF
-  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x /home/${local_user}/.local/share/nautilus/scripts/'Open With MPV'"
+  displayandexec "Installation du script nautilus Open With MPV       " "exec_as_user chmod +x \"/home/${local_user}/.local/share/nautilus/scripts/Open With MPV\""
 }
 install_nautilus_script
 ################################################################################
@@ -3755,7 +3761,7 @@ configure_audio
 # la commande ci-dessous (qui fonctionne très bien sans le sudo) ne fonctionne pas lorsqu'elle est faite dans un sudo et nous renvois l'ereur suivante :
 # No PulseAudio daemon running, or not running as session daemon.
 # exec_as_user pacmd list-sinks
-# alors que cette même commande fonctionne lorsqu'elle est appelé par su (su "$local_user" -c "pacmd list-sinks")
+# alors que cette même commande fonctionne lorsqu'elle est appelé par su (su ${local_user} -c "pacmd list-sinks")
 # pactl info -vvv
 # la commande ci-dessous (qui fonctionne très bien sans le sudo) ne fonctionne pas lorsqu'elle est faite dans un sudo et nous renvois l'ereur suivante :
 # cette commande fonctionne sur une buster
@@ -3789,7 +3795,7 @@ configure_audio
 
 # systemctl --user status pulseaudio
 
-# cette dommande la a fonctionné dans le sudo : exec_as_user rm -rf /home/"$local_user"/.config/pulse/* &&  amixer set Master 20%
+# cette dommande la a fonctionné dans le sudo : exec_as_user rm -rf /home/${local_user}/.config/pulse/* &&  amixer set Master 20%
 
 # regarder aussi cette solution la : https://bbs.archlinux.org/viewtopic.php?id=155649
 
@@ -3821,7 +3827,7 @@ configure_for_pro() {
   echo '     #             CONFIGURATION SPECIFIQUE POUR PC PRO             #'
   echo '     ################################################################'
   echo ''
-  source /home/"$local_user"/postinstall_pro.sh
+  source /home/${local_user}/postinstall_pro.sh
   exec 19>>/tmp/ng_install_set-x_logfile
   BASH_XTRACEFD='19'
 }
@@ -3839,7 +3845,7 @@ configure_for_perso() {
   echo '     #            CONFIGURATION SPECIFIQUE POUR PC PERSO            #'
   echo '     ################################################################'
   echo ''
-  source /home/"$local_user"/postinstall_perso.sh
+  source /home/${local_user}/postinstall_perso.sh
   exec 19>>/tmp/ng_install_set-x_logfile
   BASH_XTRACEFD='19'
 }
@@ -3853,10 +3859,10 @@ fi
 ##------------------------------------------------------------------------------
 configure_bashrc_user() {
   # alias for the user
-  execandlog "is_file_present_and_rmfile "/home/"$local_user"/.bashrc" && \
-  cp "$script_path"/dot_files/.bashrc /home/"$local_user"/.bashrc && \
-  chown "$local_user":"$local_user" /home/"$local_user"/.bashrc"
-  exec_as_user envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.bashrc >> /home/"$local_user"/.bashrc
+  execandlog "is_file_present_and_rmfile "/home/${local_user}/.bashrc" && \
+  cp "$script_path"/dot_files/.bashrc /home/${local_user}/.bashrc && \
+  chown ${local_user}:${local_user} /home/${local_user}/.bashrc"
+  exec_as_user envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.bashrc >> /home/${local_user}/.bashrc
 }
 
 configure_bashrc_root() {
@@ -3867,10 +3873,10 @@ configure_bashrc_root() {
 }
 
 configure_zshrc_user() {
-  execandlog "is_file_present_and_rmfile "/home/"$local_user"/.zshrc" && \
-  cp "$script_path"/dot_files/.zshrc /home/"$local_user"/.zshrc && \
-  chown "$local_user":"$local_user" /home/"$local_user"/.zshrc"
-  exec_as_user envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.zshrc >> /home/"$local_user"/.zshrc
+  execandlog "is_file_present_and_rmfile "/home/${local_user}/.zshrc" && \
+  cp "$script_path"/dot_files/.zshrc /home/${local_user}/.zshrc && \
+  chown ${local_user}:${local_user} /home/${local_user}/.zshrc"
+  exec_as_user envsubst '$my_bin_path $local_user $my_user_bin_path' < "$script_path"/dot_files/my_user.zshrc >> /home/${local_user}/.zshrc
 }
 
 configure_zshrc_root() {
@@ -3883,7 +3889,7 @@ configure_bashrc() {
   configure_bashrc_user
   configure_bashrc_root
   displayandexec "Configuration du bashrc                             " "\
-  stat /home/"$local_user"/.bashrc && \
+  stat /home/${local_user}/.bashrc && \
   stat /root/.bashrc"
 }
 configure_bashrc
@@ -3892,7 +3898,7 @@ configure_zshrc() {
   configure_zshrc_user
   configure_zshrc_root
   displayandexec "Configuration du zshrc                              " "\
-  stat /home/"$local_user"/.zshrc && \
+  stat /home/${local_user}/.zshrc && \
   stat /root/.zshrc"
 }
 configure_zshrc
@@ -3929,8 +3935,8 @@ configure_default_shell
 ################################################################################
 
 # Commande temporaire pour éviter que des fichiers de /home/user/.config n'appartienent à root lors de l'install, sans qu'on comprenne bien pourquoi (executé par ExeAsUser)
-execandlog "find /home/"$local_user"/ -user 'root' -not -type l"
-execandlog "chown -R "$local_user":"$local_user" /home/"$local_user"/"
+execandlog "find /home/${local_user}/ -user 'root' -not -type l"
+execandlog "chown -R ${local_user}:${local_user} /home/${local_user}/"
 # problement que la commande va rester dans le script car elle permet de corriger les appartenances des fichiers/dossiers s'il y en a besoin (par exemple, les déplacement de .zshrc et .bashrc du dossier du script)
 
 ################################################################################
@@ -3950,9 +3956,9 @@ backup_LUKS_header() {
   root_lvm_parent_partition="$(lsblk -o PKNAME,FSTYPE,NAME | awk '/'"$root_pv_name"'/{print $1}')"
   luks_partition="$(lsblk -o NAME,FSTYPE /dev/"$root_lvm_parent_partition" | awk '/crypto_LUKS/{print $1}')"
   displayandexec "Création d'un backup de l'entête LUKS               " "\
-  is_dir_present_or_mkdir_as_user "/home/"$local_user"/.backup/LUKS/" && \
+  is_dir_present_or_mkdir_as_user "/home/${local_user}/.backup/LUKS/" && \
   cryptsetup isLuks /dev/"$luks_partition" && \
-  cryptsetup luksHeaderBackup /dev/"$luks_partition" --header-backup-file /home/"$local_user"/.backup/LUKS/"$luks_partition"_LUKS_header_backup-"$now".img"
+  cryptsetup luksHeaderBackup /dev/"$luks_partition" --header-backup-file /home/${local_user}/.backup/LUKS/"$luks_partition"_LUKS_header_backup-"$now".img"
 }
 backup_LUKS_header
 # on s'assure dans un premier temps de récupérer uniquement le path de la partition qui contient le lvm du système (lv root) pour être sur de ne faire que la sauvegarde du LUKS du système
@@ -4033,7 +4039,7 @@ install_niri_noctalia() {
   echo "$local_user ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/98-niri-tmp && \
   chmod 0440 /etc/sudoers.d/98-niri-tmp && \
   trap 'rm -f /etc/sudoers.d/98-niri-tmp' RETURN
-  sudo -u "$local_user" -H bash "$script_path/scripts/$script"
+  sudo -u ${local_user} -H bash "$script_path/scripts/$script"
 }
 install_niri_noctalia
 ################################################################################
@@ -4061,7 +4067,7 @@ configure_firewall_firewalld() {
   firewall-cmd --reload && \
   firewall-cmd --set-default-zone=custom && \
   firewall-cmd --permanent --zone=custom --set-target=DROP && \
-  firewall-cmd --permanent --zone=custom --add-rich-rule="rule family=ipv4 port port=${SSH_Port} protocol=tcp limit value=10/m accept" && \
+  firewall-cmd --permanent --zone=custom --add-rich-rule=\"rule family=ipv4 port port=${SSH_Port} protocol=tcp limit value=10/m accept\" && \
   firewall-cmd --set-log-denied=all && \
   firewall-cmd --reload"
 }
@@ -4080,8 +4086,8 @@ execandlog "rm -f /etc/resolv.conf && mv /etc/resolv.conf.old /etc/resolv.conf"
 ##------------------------------------------------------------------------------
 change_dns_resolver_to_systemd_resolved() {
   displayandexec "Activation de systemd-resolved comme resolver DNS   " "\
-  $AGI systemd-resolved && \
   $AGI openvpn-systemd-resolved && \
+  $AGI libnss-resolve systemd-resolved && \
   systemctl status systemd-resolved && \
   resolvectl status"
 }
